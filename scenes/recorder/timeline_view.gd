@@ -1,0 +1,360 @@
+class_name ChartTimelineView
+extends Control
+## Timeline for the chart recorder: 16 lanes (panels 1..16, top to bottom),
+## time running left to right, with a ruler on top.
+##
+## Mouse:
+##   click empty space        add a note (snapped)
+##   click a note             select it (Shift+click adds or removes it)
+##   drag on empty space      box select (Shift keeps the current selection)
+##   drag a selected note     move the whole selection, snapped
+##   right click a note       delete it (or the whole selection it is part of)
+##   click or drag the ruler  move the playhead
+##   wheel                    scroll; Ctrl+wheel zooms
+
+signal changed
+signal seek_requested(beat: float)
+signal selection_changed
+
+const GUTTER := 64.0
+const RULER := 26.0
+const NOTE_W := 10.0
+const DRAG_THRESHOLD := 4.0
+const ZOOM_MIN := 30.0
+const ZOOM_MAX := 900.0
+
+const BG := Color(0.06, 0.06, 0.08)
+const LANE_A := Color(0.10, 0.11, 0.14)
+const LANE_B := Color(0.08, 0.085, 0.11)
+const BAR_LINE := Color(1, 1, 1, 0.30)
+const BEAT_LINE := Color(1, 1, 1, 0.13)
+const SNAP_LINE := Color(1, 1, 1, 0.05)
+const NOTE := Color(0.98, 0.62, 0.16)
+const HOLD := Color(0.35, 0.80, 1.0, 0.55)
+const SELECTED := Color(1, 1, 1)
+const PLAYHEAD := Color(1.0, 0.3, 0.35)
+const MARQUEE := Color(0.4, 0.7, 1.0, 0.18)
+const TEXT := Color(1, 1, 1, 0.55)
+
+var draft: ChartDraft
+var snap_div := 4                 ## grid lines per beat; 0 = no snapping
+var px_per_beat := 120.0
+var scroll_beat := -0.5           ## beat at the left edge of the lanes
+var playhead_beat := 0.0
+var beats_per_bar := 4
+var key_labels: Array[String] = []
+var selected := {}                ## note id -> true
+
+enum Mode { NONE, MOVE, MARQUEE, SEEK, PENDING_ADD }
+var _mode := Mode.NONE
+var _press_pos := Vector2.ZERO
+var _press_beat := 0.0
+var _press_lane := 0
+var _applied_beat := 0.0
+var _applied_lane := 0
+var _marquee_keep := {}
+var _hover_pos := Vector2(-1, -1)
+
+
+func _ready() -> void:
+	focus_mode = Control.FOCUS_CLICK
+	clip_contents = true
+	mouse_filter = Control.MOUSE_FILTER_STOP
+
+
+# ---- Geometry --------------------------------------------------------------
+
+func lane_height() -> float:
+	return maxf((size.y - RULER) / PanelGrid.COUNT, 8.0)
+
+
+func beat_to_x(beat: float) -> float:
+	return GUTTER + (beat - scroll_beat) * px_per_beat
+
+
+func x_to_beat(x: float) -> float:
+	return scroll_beat + (x - GUTTER) / px_per_beat
+
+
+func lane_to_y(lane: int) -> float:
+	return RULER + lane * lane_height()
+
+
+func y_to_lane(y: float) -> int:
+	return clampi(int(floor((y - RULER) / lane_height())), 0, PanelGrid.COUNT - 1)
+
+
+func snap_to_grid(beat: float) -> float:
+	return ChartDraft.snap_beat(beat, snap_div)
+
+
+func visible_beats() -> float:
+	return (size.x - GUTTER) / px_per_beat
+
+
+## Note id under a point (head or hold body), or -1.
+func note_at(pos: Vector2) -> int:
+	if draft == null or pos.y < RULER or pos.x < GUTTER:
+		return -1
+	var lane := y_to_lane(pos.y)
+	var best := -1
+	var best_d := INF
+	for n in draft.notes:
+		if n.panel != lane:
+			continue
+		var x0 := beat_to_x(n.beat) - NOTE_W * 0.5 - 2.0
+		var x1 := maxf(beat_to_x(n.beat + n.length), x0 + NOTE_W + 4.0)
+		if pos.x >= x0 and pos.x <= x1:
+			var dist := absf(pos.x - beat_to_x(n.beat))
+			if dist < best_d:
+				best_d = dist
+				best = n.id
+	return best
+
+
+## Scrolls so `beat` is in view, keeping it near the left quarter while playing.
+func follow(beat: float) -> void:
+	var span := visible_beats()
+	if beat < scroll_beat + span * 0.1 or beat > scroll_beat + span * 0.75:
+		scroll_beat = beat - span * 0.25
+		queue_redraw()
+
+
+func zoom_by(factor: float, around_x: float) -> void:
+	var anchor := x_to_beat(around_x)
+	px_per_beat = clampf(px_per_beat * factor, ZOOM_MIN, ZOOM_MAX)
+	scroll_beat = anchor - (around_x - GUTTER) / px_per_beat
+	queue_redraw()
+
+
+# ---- Selection -------------------------------------------------------------
+
+func selected_ids() -> Array:
+	# Drop ids of notes that no longer exist (deleted or undone).
+	var out := []
+	for id in selected.keys():
+		if draft != null and draft.find(id) != null:
+			out.append(id)
+	return out
+
+
+func select_only(ids: Array) -> void:
+	selected.clear()
+	for id in ids:
+		selected[id] = true
+	selection_changed.emit()
+	queue_redraw()
+
+
+func toggle_selected(id: int) -> void:
+	if selected.has(id):
+		selected.erase(id)
+	else:
+		selected[id] = true
+	selection_changed.emit()
+	queue_redraw()
+
+
+func select_all() -> void:
+	select_only(draft.all_ids() if draft != null else [])
+
+
+func clear_selection() -> void:
+	select_only([])
+
+
+# ---- Mouse -----------------------------------------------------------------
+
+func _gui_input(event: InputEvent) -> void:
+	if draft == null:
+		return
+	if event is InputEventMouseButton:
+		_on_button(event)
+	elif event is InputEventMouseMotion:
+		_hover_pos = event.position
+		_on_motion(event)
+		queue_redraw()
+
+
+func _on_button(e: InputEventMouseButton) -> void:
+	if e.pressed and e.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]:
+		var dir := -1.0 if e.button_index == MOUSE_BUTTON_WHEEL_UP else 1.0
+		if e.ctrl_pressed:
+			zoom_by(1.15 if dir < 0 else 1.0 / 1.15, e.position.x)
+		else:
+			scroll_beat += dir * visible_beats() * 0.1
+			queue_redraw()
+		accept_event()
+		return
+
+	if e.button_index == MOUSE_BUTTON_RIGHT and e.pressed:
+		var hit := note_at(e.position)
+		if hit != -1:
+			var ids := selected_ids() if selected.has(hit) else [hit]
+			draft.remove_ids(ids)
+			for id in ids:
+				selected.erase(id)
+			changed.emit()
+			selection_changed.emit()
+			queue_redraw()
+		accept_event()
+		return
+
+	if e.button_index != MOUSE_BUTTON_LEFT:
+		return
+	if e.pressed:
+		grab_focus()
+		_press_pos = e.position
+		_press_beat = x_to_beat(e.position.x)
+		_press_lane = y_to_lane(e.position.y)
+		if e.position.y < RULER:
+			_mode = Mode.SEEK
+			seek_requested.emit(maxf(snap_to_grid(_press_beat), 0.0))
+			return
+		var hit := note_at(e.position)
+		if hit != -1:
+			if e.shift_pressed:
+				toggle_selected(hit)
+				_mode = Mode.NONE
+				return
+			if not selected.has(hit):
+				select_only([hit])
+			_mode = Mode.MOVE
+			_applied_beat = 0.0
+			_applied_lane = 0
+			draft.begin_gesture()
+		else:
+			_mode = Mode.PENDING_ADD
+			_marquee_keep = selected.duplicate() if e.shift_pressed else {}
+		accept_event()
+	else:
+		_finish_press(e)
+
+
+func _on_motion(e: InputEventMouseMotion) -> void:
+	match _mode:
+		Mode.SEEK:
+			seek_requested.emit(maxf(snap_to_grid(x_to_beat(e.position.x)), 0.0))
+		Mode.PENDING_ADD:
+			if e.position.distance_to(_press_pos) > DRAG_THRESHOLD:
+				_mode = Mode.MARQUEE
+				_update_marquee(e.position)
+		Mode.MARQUEE:
+			_update_marquee(e.position)
+		Mode.MOVE:
+			var raw := x_to_beat(e.position.x) - _press_beat
+			var d_beat := snap_to_grid(raw) if snap_div > 0 else raw
+			var d_lane := y_to_lane(e.position.y) - _press_lane
+			if not is_equal_approx(d_beat, _applied_beat) or d_lane != _applied_lane:
+				if draft.move_ids(selected_ids(), d_beat - _applied_beat, d_lane - _applied_lane):
+					_applied_beat = d_beat
+					_applied_lane = d_lane
+					changed.emit()
+
+
+func _finish_press(e: InputEventMouseButton) -> void:
+	match _mode:
+		Mode.PENDING_ADD:
+			if not e.shift_pressed:
+				var beat := snap_to_grid(_press_beat)
+				if beat >= 0.0:
+					var id := draft.add_note(_press_lane, beat)
+					if id != -1:
+						select_only([id])
+						changed.emit()
+		Mode.MOVE:
+			draft.end_gesture()
+		Mode.MARQUEE:
+			selection_changed.emit()
+	_mode = Mode.NONE
+	queue_redraw()
+
+
+func _update_marquee(pos: Vector2) -> void:
+	var ids := draft.ids_in_rect(_press_beat, x_to_beat(pos.x), _press_lane, y_to_lane(pos.y))
+	selected = _marquee_keep.duplicate()
+	for id in ids:
+		selected[id] = true
+	queue_redraw()
+
+
+# ---- Drawing ---------------------------------------------------------------
+
+func _draw() -> void:
+	draw_rect(Rect2(Vector2.ZERO, size), BG)
+	var lh := lane_height()
+	var font := get_theme_default_font()
+	var fs := int(clampf(lh * 0.55, 9.0, 15.0))
+
+	for lane in PanelGrid.COUNT:
+		var y := lane_to_y(lane)
+		var row_group := PanelGrid.row_of(lane)
+		draw_rect(Rect2(GUTTER, y, size.x - GUTTER, lh), LANE_A if row_group % 2 == 0 else LANE_B)
+
+	# Grid lines
+	var first := floorf(scroll_beat)
+	var last := scroll_beat + visible_beats() + 1.0
+	var step := 1.0 / snap_div if snap_div > 0 else 1.0
+	var show_snap := snap_div > 1 and step * px_per_beat >= 7.0
+	var b := first
+	while b <= last:
+		if show_snap and snap_div > 1:
+			for k in range(1, snap_div):
+				var xs := beat_to_x(b + k * step)
+				draw_line(Vector2(xs, RULER), Vector2(xs, size.y), SNAP_LINE)
+		var x := beat_to_x(b)
+		if x >= GUTTER:
+			var is_bar := posmod(int(b), beats_per_bar) == 0
+			draw_line(Vector2(x, RULER), Vector2(x, size.y), BAR_LINE if is_bar else BEAT_LINE, 1.0)
+		b += 1.0
+
+	# Notes
+	if draft != null:
+		for n in draft.notes:
+			var x := beat_to_x(n.beat)
+			var x_end := beat_to_x(n.beat + n.length)
+			if x_end < GUTTER - NOTE_W or x > size.x + NOTE_W:
+				continue
+			var y := lane_to_y(n.panel)
+			var sel := selected.has(n.id)
+			if n.length > 0.0:
+				draw_rect(Rect2(x, y + lh * 0.3, x_end - x, lh * 0.4), HOLD)
+				var tail := ChartNote.tail_panel_for(n.panel, n.tail)
+				draw_string(font, Vector2(x_end + 3, y + lh * 0.75), "tail %d" % (tail + 1),
+					HORIZONTAL_ALIGNMENT_LEFT, -1, fs - 2, TEXT)
+			var r := Rect2(x - NOTE_W * 0.5, y + 2, NOTE_W, lh - 4)
+			draw_rect(r, SELECTED if sel else NOTE)
+			if sel:
+				draw_rect(r.grow(2), SELECTED, false, 2.0)
+
+	# Marquee
+	if _mode == Mode.MARQUEE:
+		var r := Rect2(_press_pos, _hover_pos - _press_pos).abs()
+		draw_rect(r, MARQUEE)
+		draw_rect(r, Color(MARQUEE, 0.8), false, 1.0)
+
+	# Gutter and ruler drawn last so notes slide under them
+	draw_rect(Rect2(0, 0, GUTTER, size.y), BG)
+	draw_rect(Rect2(0, 0, size.x, RULER), Color(0.13, 0.14, 0.18))
+	var bar := ceilf(maxf(scroll_beat, 0.0) / beats_per_bar) * beats_per_bar
+	while bar <= last:
+		var bx := beat_to_x(bar)
+		if bx >= GUTTER:
+			draw_line(Vector2(bx, RULER - 8), Vector2(bx, RULER), BAR_LINE, 1.0)
+			draw_string(font, Vector2(bx + 4, RULER - 8), "Bar %d" % (int(bar) / beats_per_bar + 1),
+				HORIZONTAL_ALIGNMENT_LEFT, -1, 12, TEXT)
+		bar += beats_per_bar
+	draw_string(font, Vector2(6, RULER - 8), "Panel", HORIZONTAL_ALIGNMENT_LEFT, GUTTER - 8, 12, TEXT)
+	for lane in PanelGrid.COUNT:
+		var y := lane_to_y(lane)
+		var label := str(lane + 1)
+		if lane < key_labels.size() and key_labels[lane] != "":
+			label += " [%s]" % key_labels[lane]
+		draw_string(font, Vector2(6, y + lh * 0.5 + fs * 0.35), label,
+			HORIZONTAL_ALIGNMENT_LEFT, GUTTER - 8, fs, TEXT)
+		if PanelGrid.col_of(lane) == 0 and lane > 0:
+			draw_line(Vector2(0, y), Vector2(size.x, y), Color(1, 1, 1, 0.12))
+
+	var px := beat_to_x(playhead_beat)
+	if px >= GUTTER:
+		draw_line(Vector2(px, 0), Vector2(px, size.y), PLAYHEAD, 2.0)

@@ -4,6 +4,7 @@ extends Control
 
 const CHART_DIRS: Array[String] = ["res://charts", "res://import"]
 const TOUCH_TEST := "res://scenes/touch_test.tscn"
+const RECORDER := "res://scenes/recorder/recorder.tscn"
 const OFFSET_STEP := 5
 
 @onready var chart_list: VBoxContainer = %ChartList
@@ -22,6 +23,7 @@ func _ready() -> void:
 	%OffsetDown.pressed.connect(_change_offset.bind(-OFFSET_STEP))
 	%OffsetUp.pressed.connect(_change_offset.bind(OFFSET_STEP))
 	%TouchTestButton.pressed.connect(func(): get_tree().change_scene_to_file(TOUCH_TEST))
+	%RecorderButton.pressed.connect(func(): get_tree().change_scene_to_file(RECORDER))
 	_refresh_offset()
 	_fill_charts()
 

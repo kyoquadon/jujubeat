@@ -15,6 +15,20 @@ A 4x4 panel rhythm game for tablets, built in Godot 4.7. A physical 16-button co
 
 Mac builds need Apple signing and come later. On a Mac, open the project in Godot 4.7.2 and press Play.
 
+## Record a chart
+Open **Chart recorder** from the start menu.
+1. **Open song** (mp3, ogg or wav), or skip it and record against the click track.
+2. Set **BPM** (or use **Tap BPM**) and **Offset** until the click lines up with the song's beats.
+3. Pick a **Speed** (100%, 75% or 50%; pitch stays the same) and a **Snap**.
+4. Press **Record** (Ctrl+R), then **Play** (Space), and press the panel keys along with the music. Holding a key for half a beat or more records a hold.
+5. Pause and fix things on the timeline:
+   - Click empty space to add a note. While paused, a panel key adds a note at the playhead.
+   - Click a note to select it. **Shift+click** adds or removes notes, **drag a box** over empty space to select a group (Shift keeps the current selection), **Ctrl+A** selects everything.
+   - **Drag** any selected note to move the whole selection, or use the arrow keys (Left/Right by one snap step, Up/Down by one panel).
+   - Right click deletes. `[` and `]` shorten or lengthen holds, `T` changes which cell a hold's tail sits on.
+   - Ctrl+C / Ctrl+V copies the selection to the playhead, Ctrl+Z / Ctrl+Y undo and redo, Ctrl+Q quantizes to the snap.
+6. **Save** writes a `.memon` file. Keep it in the same folder as the song. **Play test** saves and plays it.
+
 ## Develop
 - Install Godot 4.7.2 and open `project.godot`.
 - Run tests: `GODOT=/path/to/godot tools/run_tests.sh`

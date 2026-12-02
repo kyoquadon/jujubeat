@@ -1,0 +1,659 @@
+class_name ChartRecorder
+extends Control
+## Chart recorder: play a song at full or slower speed, press the panel keys
+## (or touch the board) to record notes, then pause and fix them on the
+## timeline. Saves memon 1.0.0 files the game can play.
+##
+## Keys (panel keys always win if you remapped one of these):
+##   Space play/pause   Ctrl+R record on/off   Home back to start
+##   Left/Right  move selection by one snap step (or the playhead if nothing is selected)
+##   Up/Down     move selection one lane     Delete  delete selection
+##   [ / ]       shorten / lengthen hold     T  change hold tail cell
+##   Ctrl+A select all   Esc clear selection   Ctrl+C / Ctrl+V copy, paste at playhead
+##   Ctrl+Z undo   Ctrl+Y redo   Ctrl+Q quantize   Ctrl+S save
+
+const START_MENU := "res://scenes/start_menu.tscn"
+const SNAPS: Array[int] = [1, 2, 3, 4, 6, 8, 12, 16, 0]
+const SPEEDS: Array[float] = [1.0, 0.75, 0.5]
+const DIFFS: Array[String] = ["BSC", "ADV", "EXT"]
+const MIN_HOLD_BEATS := 0.5   # shorter key presses record as taps
+const DEFAULT_LENGTH := 120.0 # seconds of click track when no song is loaded
+
+var draft := ChartDraft.new()
+var clock: RecorderClock
+var recording := false
+var save_path := ""
+var audio_path := ""
+var dirty := false
+
+var music: AudioStreamPlayer
+var click: AudioStreamPlayer
+var input: PanelInput
+var board: RecorderBoard
+var timeline: ChartTimelineView
+var body: BoxContainer
+var status: Label
+
+var play_button: Button
+var record_button: Button
+var speed_option: OptionButton
+var snap_option: OptionButton
+var diff_option: OptionButton
+var title_edit: LineEdit
+var artist_edit: LineEdit
+var level_spin: SpinBox
+var bpm_spin: SpinBox
+var offset_spin: SpinBox
+var latency_spin: SpinBox
+var holds_check: CheckBox
+var click_check: CheckBox
+
+var open_audio_dialog: FileDialog
+var open_chart_dialog: FileDialog
+var save_dialog: FileDialog
+
+var _pressed := {}             # panel -> {id, beat} while a key is held during recording
+var _clipboard: Array = []     # [{panel, beat (relative), length, tail}]
+var _taps: Array[float] = []
+var _click_dirty := true
+var _click_timer := 0.0
+var _leave_armed := false
+var _message := ""
+
+
+func _ready() -> void:
+	_build_ui()
+	clock = RecorderClock.new([music, click] as Array[AudioStreamPlayer])
+	clock.setup_bus()
+	timeline.draft = draft
+	board.draft = draft
+	_refresh_key_labels()
+	_sync_fields_from_draft()
+	_rebuild_click()
+	_set_message("Open a song (mp3, ogg or wav), or record against the click. Space plays, Ctrl+R arms recording.")
+
+
+# ---- Frame update ----------------------------------------------------------
+
+func _process(delta: float) -> void:
+	# Typing in a text box must not record notes.
+	var focus := get_viewport().gui_get_focus_owner()
+	input.listening = not (focus is LineEdit)
+
+	if _click_dirty:
+		_click_timer -= delta
+		if _click_timer <= 0.0:
+			_rebuild_click()
+
+	var timing := draft.timing()
+	if clock.playing:
+		var t := clock.now()
+		timeline.playhead_beat = timing.seconds_to_beat(t)
+		timeline.follow(timeline.playhead_beat)
+		board.time = t
+	else:
+		board.time = timing.beat_to_seconds(timeline.playhead_beat)
+	play_button.text = "Pause" if clock.playing else "Play"
+	timeline.queue_redraw()
+	board.queue_redraw()
+	_refresh_status()
+
+
+# ---- Recording -------------------------------------------------------------
+
+func _on_panel_pressed(panel: int, _usec: int) -> void:
+	board.held[panel] = 1
+	var beat: float
+	if clock.playing:
+		if not recording:
+			return
+		var t := clock.now() - latency_spin.value / 1000.0
+		beat = draft.timing().seconds_to_beat(t)
+		if timeline.snap_div > 0:
+			beat = timeline.snap_to_grid(beat)
+	else:
+		# Step input while paused: put a note at the playhead.
+		beat = timeline.snap_to_grid(timeline.playhead_beat)
+	if beat < 0.0:
+		return
+	var id := draft.add_note(panel, beat)
+	if id == -1:
+		return
+	board.flash(panel)
+	_mark_dirty()
+	if clock.playing:
+		_pressed[panel] = {"id": id, "beat": beat}
+	else:
+		timeline.select_only([id])
+
+
+func _on_panel_released(panel: int, _usec: int) -> void:
+	board.held[panel] = 0
+	if not _pressed.has(panel):
+		return
+	var info: Dictionary = _pressed[panel]
+	_pressed.erase(panel)
+	if not holds_check.button_pressed or not clock.playing:
+		return
+	var t := clock.now() - latency_spin.value / 1000.0
+	var length := draft.timing().seconds_to_beat(t) - float(info.beat)
+	if length < MIN_HOLD_BEATS:
+		return
+	if timeline.snap_div > 0:
+		length = maxf(timeline.snap_to_grid(length), 1.0 / timeline.snap_div)
+	draft.set_length([info.id], length)
+
+
+func set_recording(on: bool) -> void:
+	recording = on
+	record_button.button_pressed = on
+	record_button.text = "Recording" if on else "Record"
+	record_button.modulate = Color(1, 0.45, 0.45) if on else Color.WHITE
+
+
+func toggle_play() -> void:
+	if not clock.playing:
+		clock.seek(maxf(draft.timing().beat_to_seconds(timeline.playhead_beat), 0.0))
+	clock.toggle()
+	_pressed.clear()
+
+
+# ---- Keyboard shortcuts ----------------------------------------------------
+
+func _unhandled_input(event: InputEvent) -> void:
+	if not (event is InputEventKey) or not event.pressed:
+		return
+	var k: InputEventKey = event
+	var code := k.keycode
+	if not k.ctrl_pressed and (input.key_map.panel_for(k.physical_keycode) != -1
+			or input.key_map.panel_for(code) != -1):
+		return   # it is a panel key
+	var step := 1.0 / timeline.snap_div if timeline.snap_div > 0 else 0.25
+	var sel := timeline.selected_ids()
+	var handled := true
+	if k.ctrl_pressed:
+		match code:
+			KEY_R: set_recording(not recording)
+			KEY_A: timeline.select_all()
+			KEY_Z:
+				if k.shift_pressed:
+					_redo()
+				else:
+					_undo()
+			KEY_Y: _redo()
+			KEY_S: save()
+			KEY_Q: _quantize()
+			KEY_C: _copy()
+			KEY_V: _paste()
+			_: handled = false
+	else:
+		match code:
+			KEY_SPACE: toggle_play()
+			KEY_HOME: _seek_beat(0.0)
+			KEY_ESCAPE: timeline.clear_selection()
+			KEY_DELETE, KEY_BACKSPACE:
+				draft.remove_ids(sel)
+				timeline.clear_selection()
+				_mark_dirty()
+			KEY_LEFT, KEY_RIGHT:
+				var d := step if code == KEY_RIGHT else -step
+				if sel.is_empty():
+					_seek_beat(maxf(timeline.snap_to_grid(timeline.playhead_beat) + d, 0.0))
+				elif draft.move_ids(sel, d, 0):
+					_mark_dirty()
+			KEY_UP, KEY_DOWN:
+				if draft.move_ids(sel, 0.0, -1 if code == KEY_UP else 1):
+					_mark_dirty()
+			KEY_BRACKETLEFT, KEY_BRACKETRIGHT:
+				if draft.change_length(sel, step if code == KEY_BRACKETRIGHT else -step):
+					_mark_dirty()
+			KEY_T:
+				draft.cycle_tail(sel)
+				_mark_dirty()
+			_: handled = false
+	if handled:
+		get_viewport().set_input_as_handled()
+
+
+func _undo() -> void:
+	if draft.undo():
+		_mark_dirty()
+
+
+func _redo() -> void:
+	if draft.redo():
+		_mark_dirty()
+
+
+func _quantize() -> void:
+	if timeline.snap_div <= 0:
+		_set_message("Pick a snap value first, then quantize.")
+		return
+	var sel := timeline.selected_ids()
+	draft.quantize(sel, timeline.snap_div)
+	_mark_dirty()
+	_set_message("Quantized %s to 1/%d beat." % ["the selection" if not sel.is_empty() else "all notes", timeline.snap_div])
+
+
+func _copy() -> void:
+	var sel := timeline.selected_ids()
+	if sel.is_empty():
+		return
+	var notes := sel.map(func(id): return draft.find(id))
+	var first := INF
+	for n in notes:
+		first = minf(first, n.beat)
+	_clipboard = notes.map(func(n): return {"panel": n.panel, "beat": n.beat - first,
+		"length": n.length, "tail": n.tail})
+	_set_message("Copied %d notes. Move the playhead and press Ctrl+V to paste." % _clipboard.size())
+
+
+func _paste() -> void:
+	if _clipboard.is_empty():
+		return
+	var at := timeline.snap_to_grid(timeline.playhead_beat)
+	var ids := []
+	draft.begin_gesture()
+	for c in _clipboard:
+		var id := draft.add_note(c.panel, at + c.beat, c.length, c.tail)
+		if id != -1:
+			ids.append(id)
+	draft.end_gesture()
+	timeline.select_only(ids)
+	_mark_dirty()
+
+
+func _seek_beat(beat: float) -> void:
+	timeline.playhead_beat = beat
+	clock.seek(maxf(draft.timing().beat_to_seconds(beat), 0.0))
+	timeline.follow(beat)
+
+
+# ---- Files -----------------------------------------------------------------
+
+func load_audio(path: String) -> bool:
+	var stream: AudioStream = null
+	match path.get_extension().to_lower():
+		"mp3": stream = AudioStreamMP3.load_from_file(path)
+		"ogg": stream = AudioStreamOggVorbis.load_from_file(path)
+		"wav": stream = AudioStreamWAV.load_from_file(path)
+	if stream == null:
+		_set_message("Could not open %s. Use mp3, ogg or wav." % path.get_file())
+		return false
+	clock.pause()
+	music.stream = stream
+	audio_path = path
+	draft.audio_file = path.get_file()
+	if draft.title == "":
+		draft.title = path.get_file().get_basename()
+		title_edit.text = draft.title
+	_queue_click()
+	_set_message("Loaded %s (%.0f s)." % [path.get_file(), stream.get_length()])
+	return true
+
+
+func open_chart(path: String) -> bool:
+	var f := FileAccess.open(path, FileAccess.READ)
+	if f == null:
+		_set_message("Could not open %s." % path.get_file())
+		return false
+	var loaded := ChartDraft.from_memon_text(f.get_as_text(), DIFFS[diff_option.selected], path)
+	if loaded == null:
+		_set_message("%s did not load: %s" % [path.get_file(), ChartDraft.last_error])
+		return false
+	clock.pause()
+	draft = loaded
+	timeline.draft = draft
+	board.draft = draft
+	timeline.clear_selection()
+	save_path = path
+	dirty = false
+	_sync_fields_from_draft()
+	if draft.audio_file != "":
+		var a := path.get_base_dir().path_join(draft.audio_file)
+		if FileAccess.file_exists(a):
+			load_audio(a)
+	_queue_click()
+	_seek_beat(0.0)
+	_set_message("Opened %s (%s, %d notes)." % [path.get_file(), draft.difficulty, draft.notes.size()])
+	return true
+
+
+func save() -> void:
+	if save_path == "":
+		_ask_save_path()
+		return
+	save_to(save_path)
+
+
+func save_to(path: String) -> bool:
+	if audio_path != "" and audio_path.get_base_dir() != path.get_base_dir():
+		_message = "Note: keep %s in the same folder as the chart so the game finds it. " % audio_path.get_file()
+	else:
+		_message = ""
+	var text := draft.to_memon_text()
+	var f := FileAccess.open(path, FileAccess.WRITE)
+	if f == null:
+		_set_message("Could not write %s (%s)." % [path, error_string(FileAccess.get_open_error())])
+		return false
+	f.store_string(text)
+	f.close()
+	save_path = path
+	dirty = false
+	var check := MemonLoader.new()
+	if check.parse(text, path) == null:
+		_set_message(_message + "Saved, but the game will not load it yet: " + check.error)
+	else:
+		_set_message(_message + "Saved %s (%s, %d notes)." % [path.get_file(), draft.difficulty, draft.notes.size()])
+	return true
+
+
+func _ask_save_path() -> void:
+	if audio_path != "":
+		save_dialog.current_dir = audio_path.get_base_dir()
+		save_dialog.current_file = audio_path.get_file().get_basename() + ".memon"
+	save_dialog.popup_centered_ratio(0.7)
+
+
+func _play_test() -> void:
+	if draft.notes.is_empty():
+		_set_message("Record some notes first.")
+		return
+	if save_path == "" or dirty:
+		if save_path == "":
+			_ask_save_path()
+			_set_message("Save the chart first, then press Play test again.")
+			return
+		save_to(save_path)
+	clock.pause()
+	PlayScene.open(get_tree(), save_path, draft.difficulty, false)
+
+
+func _to_menu() -> void:
+	if dirty and not _leave_armed:
+		_leave_armed = true
+		_set_message("You have unsaved changes. Press Menu again to leave without saving.")
+		return
+	clock.pause()
+	get_tree().change_scene_to_file(START_MENU)
+
+
+# ---- Fields ----------------------------------------------------------------
+
+func _sync_fields_from_draft() -> void:
+	title_edit.text = draft.title
+	artist_edit.text = draft.artist
+	level_spin.set_value_no_signal(draft.level)
+	bpm_spin.set_value_no_signal(draft.bpm())
+	offset_spin.set_value_no_signal(draft.offset)
+	var d := DIFFS.find(draft.difficulty)
+	if d != -1:
+		diff_option.select(d)
+
+
+func _tap_bpm() -> void:
+	var now := Time.get_ticks_msec() / 1000.0
+	if not _taps.is_empty() and now - _taps[-1] > 2.0:
+		_taps.clear()
+	_taps.append(now)
+	if _taps.size() > 9:
+		_taps.pop_front()
+	if _taps.size() >= 4:
+		var bpm := 60.0 * (_taps.size() - 1) / (_taps[-1] - _taps[0])
+		bpm_spin.value = snappedf(bpm, 0.5)
+		_set_message("Tapped %.1f BPM from %d taps. Keep tapping to refine." % [bpm, _taps.size()])
+	else:
+		_set_message("Tap along to the beat (%d of at least 4)." % _taps.size())
+
+
+func _queue_click() -> void:
+	_click_dirty = true
+	_click_timer = 0.3
+
+
+func _rebuild_click() -> void:
+	_click_dirty = false
+	var length := music.stream.get_length() if music.stream != null else \
+		maxf(DEFAULT_LENGTH, draft.timing().beat_to_seconds(draft.last_beat() + 16.0))
+	var was := clock.playing
+	var t := clock.now()
+	if was:
+		clock.pause()
+	click.stream = Metronome.build(draft.timing(), length)
+	click.volume_db = 0.0 if click_check.button_pressed else -80.0
+	if was:
+		clock.seek(t)
+		clock.play()
+
+
+func _mark_dirty() -> void:
+	dirty = true
+	_leave_armed = false
+	timeline.queue_redraw()
+
+
+func _set_message(text: String) -> void:
+	_message = text
+
+
+func _refresh_key_labels() -> void:
+	var labels: Array[String] = []
+	for i in PanelGrid.COUNT:
+		labels.append(input.key_map.label_for(i))
+	board.key_labels = labels
+	timeline.key_labels = labels
+
+
+func _refresh_status() -> void:
+	var timing := draft.timing()
+	var t := clock.now() if clock.playing else timing.beat_to_seconds(timeline.playhead_beat)
+	var beat := timeline.playhead_beat
+	var bar := int(floor(beat / 4.0)) + 1
+	var sel := timeline.selected_ids().size()
+	var state := "Recording" if recording and clock.playing else ("Playing" if clock.playing else "Paused")
+	status.text = "%s   %d:%05.2f   bar %d beat %.2f   %d notes   %d selected   %s\n%s" % [
+		state, int(t) / 60, fmod(maxf(t, 0.0), 60.0), bar, fposmod(beat, 4.0) + 1.0,
+		draft.notes.size(), sel, "unsaved" if dirty else "saved", _message]
+
+
+# ---- UI construction -------------------------------------------------------
+
+func _build_ui() -> void:
+	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var bg := ColorRect.new()
+	bg.color = Color(0.03, 0.03, 0.05)
+	bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(bg)
+
+	var margin := MarginContainer.new()
+	margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	for side in ["left", "right", "top", "bottom"]:
+		margin.add_theme_constant_override("margin_" + side, 10)
+	add_child(margin)
+	var col := VBoxContainer.new()
+	col.add_theme_constant_override("separation", 8)
+	margin.add_child(col)
+
+	# Row 1: files and song info
+	var row1 := _flow(col)
+	_button(row1, "Menu", _to_menu)
+	_button(row1, "Open song", func(): open_audio_dialog.popup_centered_ratio(0.7))
+	_button(row1, "Open chart", func(): open_chart_dialog.popup_centered_ratio(0.7))
+	_button(row1, "Save", save)
+	_button(row1, "Save as", _ask_save_path)
+	_button(row1, "Play test", _play_test)
+	title_edit = _line(row1, "Title", 180, func(t): draft.title = t; _mark_dirty())
+	artist_edit = _line(row1, "Artist", 140, func(t): draft.artist = t; _mark_dirty())
+	diff_option = OptionButton.new()
+	for d in DIFFS:
+		diff_option.add_item(d)
+	diff_option.select(2)
+	diff_option.focus_mode = Control.FOCUS_NONE
+	diff_option.item_selected.connect(func(i):
+		draft.difficulty = DIFFS[i]
+		if draft.other_charts.has(DIFFS[i]):
+			_set_message("This file already has %s; saving will replace it with this chart." % DIFFS[i])
+		_mark_dirty())
+	row1.add_child(diff_option)
+	level_spin = _spin(row1, "Level", 1, 15, 1, func(v): draft.level = int(v); _mark_dirty())
+
+	# Row 2: transport and timing
+	var row2 := _flow(col)
+	play_button = _button(row2, "Play", toggle_play)
+	record_button = _button(row2, "Record", func(): set_recording(not recording))
+	record_button.toggle_mode = true
+	speed_option = _option(row2, "Speed", ["100%", "75%", "50%"], func(i): clock.set_speed(SPEEDS[i]))
+	var snap_names: Array[String] = []
+	for s in SNAPS:
+		snap_names.append("Off" if s == 0 else ("1 beat" if s == 1 else "1/%d beat" % s))
+	snap_option = _option(row2, "Snap", snap_names, func(i):
+		timeline.snap_div = SNAPS[i]
+		timeline.queue_redraw())
+	snap_option.select(SNAPS.find(4))
+	bpm_spin = _spin(row2, "BPM", 20, 400, 0.01, func(v):
+		draft.set_bpm(v)
+		_queue_click()
+		_mark_dirty())
+	_button(row2, "Tap BPM", _tap_bpm)
+	offset_spin = _spin(row2, "Offset s", -10, 30, 0.001, func(v):
+		draft.offset = v
+		_queue_click()
+		_mark_dirty())
+	latency_spin = _spin(row2, "Key delay ms", -200, 300, 1, func(_v): pass)
+	holds_check = _check(row2, "Record holds", true, func(_on): pass)
+	click_check = _check(row2, "Click", true, func(on): click.volume_db = 0.0 if on else -80.0)
+	_button(row2, "Quantize", _quantize)
+
+	# Body: board and timeline (stacked on tall screens)
+	body = BoxContainer.new()
+	body.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	body.add_theme_constant_override("separation", 10)
+	col.add_child(body)
+	board = RecorderBoard.new()
+	board.custom_minimum_size = Vector2(260, 260)
+	body.add_child(board)
+	timeline = ChartTimelineView.new()
+	timeline.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	timeline.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	timeline.custom_minimum_size = Vector2(300, 260)
+	timeline.seek_requested.connect(_seek_beat)
+	timeline.changed.connect(_mark_dirty)
+	body.add_child(timeline)
+
+	status = Label.new()
+	status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	col.add_child(status)
+	var help := Label.new()
+	help.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	help.modulate = Color(1, 1, 1, 0.55)
+	help.text = "Click empty space to add, Shift+click or drag a box to select several, drag to move, right click to delete. " \
+		+ "Arrows nudge, [ ] hold length, T hold tail, Ctrl+C/V copy and paste, Ctrl+Z undo, Ctrl+Q quantize."
+	col.add_child(help)
+
+	input = PanelInput.new()
+	input.use_saved_keys = true
+	input.board = board
+	add_child(input)
+	input.panel_pressed.connect(_on_panel_pressed)
+	input.panel_released.connect(_on_panel_released)
+
+	music = AudioStreamPlayer.new()
+	add_child(music)
+	click = AudioStreamPlayer.new()
+	add_child(click)
+
+	open_audio_dialog = _dialog(FileDialog.FILE_MODE_OPEN_FILE, ["*.mp3, *.ogg, *.wav ; Audio"], func(p): load_audio(p))
+	open_chart_dialog = _dialog(FileDialog.FILE_MODE_OPEN_FILE, ["*.memon ; memon chart"], func(p): open_chart(p))
+	save_dialog = _dialog(FileDialog.FILE_MODE_SAVE_FILE, ["*.memon ; memon chart"], func(p): save_to(p))
+
+	resized.connect(_on_resized)
+	_on_resized()
+
+
+func _on_resized() -> void:
+	if body != null:
+		body.vertical = size.x < size.y
+
+
+func _flow(parent: Control) -> HFlowContainer:
+	var f := HFlowContainer.new()
+	f.add_theme_constant_override("h_separation", 8)
+	f.add_theme_constant_override("v_separation", 6)
+	parent.add_child(f)
+	return f
+
+
+func _button(parent: Control, text: String, cb: Callable) -> Button:
+	var b := Button.new()
+	b.text = text
+	b.focus_mode = Control.FOCUS_NONE
+	b.pressed.connect(cb)
+	parent.add_child(b)
+	return b
+
+
+func _labelled(parent: Control, text: String) -> HBoxContainer:
+	var box := HBoxContainer.new()
+	box.add_theme_constant_override("separation", 4)
+	var l := Label.new()
+	l.text = text
+	l.modulate = Color(1, 1, 1, 0.7)
+	box.add_child(l)
+	parent.add_child(box)
+	return box
+
+
+func _line(parent: Control, text: String, width: float, cb: Callable) -> LineEdit:
+	var box := _labelled(parent, text)
+	var e := LineEdit.new()
+	e.custom_minimum_size.x = width
+	e.text_changed.connect(cb)
+	e.text_submitted.connect(func(_t): e.release_focus())
+	box.add_child(e)
+	return e
+
+
+func _spin(parent: Control, text: String, lo: float, hi: float, step: float, cb: Callable) -> SpinBox:
+	var box := _labelled(parent, text)
+	var s := SpinBox.new()
+	s.min_value = lo
+	s.max_value = hi
+	s.step = step
+	s.custom_minimum_size.x = 96
+	s.value_changed.connect(cb)
+	s.get_line_edit().text_submitted.connect(func(_t): s.get_line_edit().release_focus())
+	box.add_child(s)
+	return s
+
+
+func _option(parent: Control, text: String, items: Array, cb: Callable) -> OptionButton:
+	var box := _labelled(parent, text)
+	var o := OptionButton.new()
+	for it in items:
+		o.add_item(it)
+	o.focus_mode = Control.FOCUS_NONE
+	o.item_selected.connect(cb)
+	box.add_child(o)
+	return o
+
+
+func _check(parent: Control, text: String, on: bool, cb: Callable) -> CheckBox:
+	var c := CheckBox.new()
+	c.text = text
+	c.button_pressed = on
+	c.focus_mode = Control.FOCUS_NONE
+	c.toggled.connect(cb)
+	parent.add_child(c)
+	return c
+
+
+func _dialog(mode: int, filters: Array, cb: Callable) -> FileDialog:
+	var d := FileDialog.new()
+	d.file_mode = mode
+	d.access = FileDialog.ACCESS_FILESYSTEM
+	d.use_native_dialog = true
+	d.filters = PackedStringArray(filters)
+	d.file_selected.connect(cb)
+	add_child(d)
+	return d
