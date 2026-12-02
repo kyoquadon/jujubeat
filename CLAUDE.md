@@ -12,6 +12,9 @@ A 4x4 panel rhythm game that plays like the arcade game jubeat. Tablets first (A
 - Charts and audio the team owns privately go in `import/`, which git ignores.
 - Anything bundled in the app must be original or licensed, with the licence recorded in `docs/licences.md`.
 
+## Chart format
+- Native format is memon 1.0.0 (`.memon` JSON). See docs/spec.md section 6 and https://memon-spec.readthedocs.io. Loader is clean-room: do not copy files from the memon repo (no licence); write our own fixtures.
+
 ## Architecture
 - Godot 4.7, GDScript, mobile renderer. Engine binary is not in the repo.
 - `src/core/` pure logic with no nodes where possible (grid, chart, judge, score). Easy to unit test.

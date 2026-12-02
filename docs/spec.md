@@ -135,7 +135,7 @@ All details here were read directly from the open-source parser code in the jube
 
 **Minimal example in my own words (memo2-style idea, not tied to any real song).** After the header giving title, difficulty 2 (EXTREME), level 7, music file, a zero offset and tempo 120, a chart consists of four-line frames. A frame has four rows of four position characters. In row 1 you put a circled-one on the top-left panel and a circled-two on the second panel, and in the timing part after the row you write the same two symbols between pipes, so both fall inside the first beat and land a half beat apart. Rows 2 to 4 each carry one beat with their own symbols. The result is one 4-beat bar with up to 4 timed note groups.
 
-**Recommended for our engine.** Do not depend on the legacy text format at runtime. Define our own simple format and offer an importer for memo/memon charts the community authored themselves (not Konami data). The memon JSON schema is a good reference:
+**Decision (2 Dec 2026): use memon 1.0.0 as our native chart format.** Do not depend on the legacy text formats at runtime. Reading and writing memon 1.0.0 as is (rather than a look-alike format) lets the team author original charts in existing community editors such as F.E.I.S. (gitlab.com/Buggyroom/F.E.I.S., licence not yet checked; used as a tool, never bundled) and convert other community-authored charts with jubeatools. Write the loader clean-room from the published docs (S13, S18) with our own test fixtures, because the memon repo has no licence file. Key points of the format:
 
 - `notes` array of objects: `n` = panel 0 to 15, `t` = time in beats, `l` = hold length in beats (optional), `p` = hold tail direction code 0 to 5 (0 to 2 horizontal tails, 3 to 5 vertical) (S13)
 - timing object: `offset` in seconds, `resolution` ticks per beat (default 240), `bpms` list of beat plus BPM, default 120 BPM (S13)
@@ -180,6 +180,7 @@ Safe approach: write our own parser from this document's description. File forma
 | S13 | memon spec | https://memon-spec.readthedocs.io/en/latest/schema.html | High. Versioned schema documentation |
 | S14 | Grokipedia, claims on 1/24 beat window and 0.5x to 2.0x speed | https://grokipedia.com/page/Jubeat | Low, rejected |
 | S15 | jubeatools on PyPI and docs | https://pypi.org/project/jubeatools/2.0.8 and https://jubeatools.readthedocs.io/en/latest/api/chart%20file%20formats.html | High for supported format list; no licence information |
+| S18 | memon repository (format docs, JSON Schema for version 1.0.0, pass/fail test cases) | https://github.com/Stepland/memon | High for the format definition. No licence file, so do not copy schema.json or its test files; write our own. Contains no charts or songs |
 | S17 | jujube by Stepland, fan jubeat simulator (C++), files src/Data/Score.cpp, src/Data/GradedNote.cpp, assets/markers/tap/jubeat analyser/marker.json | https://github.com/Stepland/jujube | Medium. MIT licence, so its code may be read and ported with attribution. Same author as jubeatools and the memon spec. Scoring matches S2 exactly; its timing windows are unsourced choices. Contains no charts or songs. Do not bundle its "jubeat analyser" marker images: their origin is unclear |
 | S16 | RemyWiki, jubeat Ave. | https://remywiki.com/AC_jb_Ave. | High for EXPERT OPTION additions and level range |
 
