@@ -4,6 +4,7 @@
 |---|---|---|---|
 | Godot Engine 4.7.2 | Engine | MIT | Yes (runtime) |
 | GUT 9.7.1 (bitwes/Gut) | Unit tests, fetched by `tools/fetch_gut.sh` | MIT | No |
+| "Orbit" marker (`assets/markers/orbit/`) | Note marker sprite sheets, drawn by `tools/markers/make_orbit.py` | Original, project-owned | Yes |
 
 ## Reference code (read, not bundled)
 
