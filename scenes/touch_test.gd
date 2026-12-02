@@ -7,6 +7,7 @@ extends Control
 const IDLE := Color(0.12, 0.13, 0.16)
 const LIT := Color(0.98, 0.62, 0.16)
 const TARGET := Color(0.20, 0.55, 0.95)
+const START_MENU := "res://scenes/start_menu.tscn"
 
 @onready var board: Control = %Board
 @onready var header: Control = %Header
@@ -47,6 +48,7 @@ func _ready() -> void:
 	input.panel_released.connect(_on_released)
 	remap_button.pressed.connect(_start_remap)
 	reset_button.pressed.connect(_reset_keys)
+	%BackButton.pressed.connect(_to_menu)
 	_layout()
 	_refresh_labels()
 	_refresh()
@@ -79,6 +81,15 @@ func _on_pressed(index: int, time_usec: int) -> void:
 func _on_released(index: int, _time_usec: int) -> void:
 	_cells[index].color = IDLE
 	_refresh()
+
+
+func _to_menu() -> void:
+	get_tree().change_scene_to_file(START_MENU)
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_GO_BACK_REQUEST:
+		_to_menu()
 
 
 # ---- Key remapping -------------------------------------------------------
