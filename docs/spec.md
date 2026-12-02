@@ -11,12 +11,12 @@ Reliability key: High = maintained wiki or spec with cross-checks or primary sou
 | Grid | 4x4, 16 panels, simultaneous presses allowed | High | S1, S2, S3 |
 | Hit trigger | Press (touch down) on the panel at marker's timing point. Release is irrelevant for tap notes | Medium | S1, S3 describe tapping; no source states release is ignored, so this is inferred |
 | Judgement set | PERFECT, GREAT, GOOD, POOR, MISS (older versions: Perfect, Good, Early, Late, Miss) | High | S5, S4, S7 |
-| Judgement windows (ms) | Not published by any source found | None | ASSUMPTION: PERFECT +/-50, GREAT +/-100, GOOD +/-150, POOR +/-200, else MISS |
+| Judgement windows (ms) | Not published by any official or wiki source | Low | ASSUMPTION: PERFECT +/-50, GREAT +/-100, GOOD +/-150, POOR +/-200, else MISS. Fan simulator S17 uses 40 / 80 / 160 / 533 ms; consider these as an alternative starting point in playtests |
 | Marker lead time | Not published. Markers differ in speed, ranked slow to fast | Medium (qualitative) | S6. ASSUMPTION: 600 ms default animation |
 | Player marker speed option | No numeric HI-SPEED. Speed is changed only by choosing a different marker | Medium | S6 |
 | Max score | 1,000,000 = 900,000 note score + 100,000 bonus | High | S2, S7 |
 | Judgement weights for note score | PERFECT 1.0, GREAT 0.7, GOOD 0.4, POOR 0.1, MISS 0 | High | S2 exact, S7 agrees for PERFECT and GOOD |
-| Bonus meter | Integer 0..1024, +floor(2048/n) per PERFECT/GREAT, +floor(1024/n) per GOOD, -floor(8192/n) per POOR/MISS, n = min(1024, note count); bonus = floor(S x 100000 / 1024) | High (single exact source S2, cross-checked by S7 sanity numbers) | |
+| Bonus meter | Integer 0..1024, +floor(2048/n) per PERFECT/GREAT, +floor(1024/n) per GOOD, -floor(8192/n) per POOR/MISS, n = min(1024, note count); bonus = floor(S x 100000 / 1024) | High | S2 exact; S17 implements identical constants, weights and rank cut-offs; S7 sanity numbers agree |
 | Ranks | E <500k, D 500k, C 700k, B 800k, A 850k, S 900k, SS 950k, SSS 980k, EXC 1,000,000 | High | S1, S2 (identical) |
 | Clear condition | Final score >= 700,000 (rank C or better). No life gauge | High | S1, S2, S7 |
 | EXCELLENT | Score exactly 1,000,000 (all PERFECT) | High | S1, S2 |
@@ -59,6 +59,8 @@ ASSUMPTION (defaults, all configurable in a single table, tuned later by playtes
 | GOOD | 150 ms |
 | POOR | 200 ms |
 | MISS | no valid press by note time + 200 ms |
+
+Second data point (added 2 Dec 2026): the MIT-licensed fan simulator jujube (S17) judges PERFECT under 40 ms, GREAT under 80 ms, GOOD under 160 ms and POOR under 533 ms. Its author does not say where these came from, so treat them as one experienced community member's estimate, not arcade truth. Its 533 ms POOR window equals 16 frames at 30 fps, the length of its marker approach animation (S17 marker.json: 16 frames, 30 fps), which hints that POOR may span the whole visible approach. Worth comparing both tables in playtests.
 
 Early or late display (FAST / SLOW) is shown in the older system and can be a purely cosmetic label derived from the sign of the error.
 
@@ -113,6 +115,7 @@ ASSUMPTION (design for our engine, mark as unverified in code):
 - Head press is judged with the normal windows and counts as one note in N.
 - The player must keep the panel pressed until the tail time. Release within the GOOD window of the tail (or later) keeps the head's judgement. Release earlier than that downgrades the hold to POOR (or MISS if it was released before the head's GOOD window ended).
 - A hold contributes one note to N and one judgement to the bonus meter, decided when it resolves. This keeps the 900,000 and bonus formulas unchanged.
+- Alternative from S17 (fan simulator, unverified against the arcade): a hold counts as TWO events in the shutter denominator (head plus tail), and the tail is graded by the share of the hold that was held: 100% keeps the grade, about 81 to 99% and about 51 to 80% give lower grades. Pick one approach in Step 2 and mark it ASSUMPTION.
 - Chart authors in memo format indicate holds with an arrow (see section 6), so the file format supports this without extra rules.
 - Hold visuals: show the marker animation held on its last "pressed" frame between head and tail with a tail indicator. Art is ours.
 
@@ -177,13 +180,14 @@ Safe approach: write our own parser from this document's description. File forma
 | S13 | memon spec | https://memon-spec.readthedocs.io/en/latest/schema.html | High. Versioned schema documentation |
 | S14 | Grokipedia, claims on 1/24 beat window and 0.5x to 2.0x speed | https://grokipedia.com/page/Jubeat | Low, rejected |
 | S15 | jubeatools on PyPI and docs | https://pypi.org/project/jubeatools/2.0.8 and https://jubeatools.readthedocs.io/en/latest/api/chart%20file%20formats.html | High for supported format list; no licence information |
+| S17 | jujube by Stepland, fan jubeat simulator (C++), files src/Data/Score.cpp, src/Data/GradedNote.cpp, assets/markers/tap/jubeat analyser/marker.json | https://github.com/Stepland/jujube | Medium. MIT licence, so its code may be read and ported with attribution. Same author as jubeatools and the memon spec. Scoring matches S2 exactly; its timing windows are unsourced choices. Contains no charts or songs. Do not bundle its "jubeat analyser" marker images: their origin is unclear |
 | S16 | RemyWiki, jubeat Ave. | https://remywiki.com/AC_jb_Ave. | High for EXPERT OPTION additions and level range |
 
 Sources I tried that gave nothing usable: RemyWiki Jubeat Information index, the Konami official site (not reached), wikiwiki.jp and atwiki jubeat pages (searches did not surface a jubeat page with timing data), Zenius-I-vanisher (no jubeat timing thread surfaced), RemyWiki main Jubeat page (blocked by robots rules), jubeatools GitLab (blocked by a bot check), and a Moegirl page (metadata only).
 
 ## Open questions
 
-1. Real judgement windows in ms or frames, per version. Needs a measurement source (frame-counted video analysis or a Japanese player-run page). Until then use the assumed table.
+1. Real judgement windows in ms or frames, per version. S17 offers 40/80/160/533 ms as a community estimate. Needs a measurement source (frame-counted video analysis or a Japanese player-run page). Until then use the assumed table.
 2. Marker animation length, frame on which PERFECT sits, and whether hit frame differs per marker.
 3. Whether the arcade has any numeric marker-speed option in recent versions (Qubell onward) beyond picking a skin.
 4. Hold note judgement: is release timing judged, what does an early release score, and does a hold count as one or two notes in N.
