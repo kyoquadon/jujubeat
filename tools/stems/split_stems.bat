@@ -1,31 +1,42 @@
 @echo off
 rem Splits every song in the songs folder into stems for the chart recorder.
-rem First run sets up Python packages (needs Python 3.12 from python.org,
-rem with "Add python.exe to PATH" ticked during install).
-rem Usage: double-click to split everything in ..\..\songs next to jujubeat.exe,
+rem Needs Python from python.org with "Add python.exe to PATH" ticked.
+rem Usage: double-click to split everything in ..\songs next to jujubeat.exe,
 rem        or drag a song or folder onto this file.
 
 setlocal
 set HERE=%~dp0
 set VENV=%HERE%.venv
+set PY=%VENV%\Scripts\python.exe
 
-if not exist "%VENV%\Scripts\python.exe" (
-  echo Setting up the stem splitter, one time only. This downloads about 1 GB.
-  python -m venv "%VENV%" || goto :nopython
-  "%VENV%\Scripts\python.exe" -m pip install --upgrade pip
-  "%VENV%\Scripts\python.exe" -m pip install torch torchaudio --index-url https://download.pytorch.org/whl/cpu
-  "%VENV%\Scripts\python.exe" -m pip install demucs soundfile
+rem Setup runs until it has fully succeeded once (marked by ready.txt).
+if not exist "%VENV%\ready.txt" (
+  echo Setting up the stem splitter. This downloads about 1 GB, one time only.
+  if not exist "%PY%" python -m venv "%VENV%" || goto :nopython
+  "%PY%" -m pip install --upgrade pip
+  rem Plain PyPI: its Windows PyTorch builds are CPU-only, and it avoids the
+  rem separate download.pytorch.org server that some networks cannot reach.
+  "%PY%" -m pip install --retries 10 --timeout 60 torch torchaudio demucs soundfile || goto :setupfailed
+  echo ok> "%VENV%\ready.txt"
 )
 
 if "%~1"=="" (
-  "%VENV%\Scripts\python.exe" "%HERE%split_stems.py" "%HERE%..\songs"
+  "%PY%" "%HERE%split_stems.py" "%HERE%..\songs"
 ) else (
-  "%VENV%\Scripts\python.exe" "%HERE%split_stems.py" %*
+  "%PY%" "%HERE%split_stems.py" %*
 )
 echo.
 pause
 exit /b
 
 :nopython
-echo Python was not found. Install Python 3.10 or newer from python.org and tick "Add python.exe to PATH".
+echo Python was not found. Install Python from python.org and tick "Add python.exe to PATH".
 pause
+exit /b 1
+
+:setupfailed
+echo.
+echo Setup did not finish, usually because the internet connection dropped.
+echo Run split_stems.bat again to continue where it stopped.
+pause
+exit /b 1

@@ -2,12 +2,12 @@ Stem splitter: separates each song into drums, bass, vocals and other, so the
 chart recorder can play tracks on their own and show the drum hits on the
 timeline.
 
-1. Install Python 3.12 from python.org (newer versions may not have PyTorch
-   builds yet). During install, tick
+1. Install Python 3.12 or newer from python.org. During install, tick
    "Add python.exe to PATH".
 2. Put your songs in the songs folder next to jujubeat.exe.
 3. Double-click split_stems.bat. The first run downloads about 1 GB of
-   packages (one time only). Each song then takes roughly a minute on a normal
+   packages (one time only; if the connection drops, run it again and it
+   picks up where it stopped). Each song then takes roughly a minute on a normal
    PC. You can also drag a single song or folder onto split_stems.bat.
 4. Open the song in the chart recorder. The Tracks row lets you hear the full
    mix or any stem, choose which waveform to show, and use the detected tempo.

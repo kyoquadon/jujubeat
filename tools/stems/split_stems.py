@@ -168,6 +168,19 @@ def analyse(tracks: dict, sr: int) -> dict:
 
 # ---- separation ------------------------------------------------------------
 
+def write_ogg(path: Path, audio, sr: int, block: int = 32768) -> None:
+    """Writes OGG Vorbis in blocks. libsndfile 1.2.2 crashes the whole Python
+    process (no error message) when a long file (about 90 s or more) is written
+    in a single call, so never use soundfile.write() for stems."""
+    import numpy as np
+    import soundfile as sf
+    audio = np.ascontiguousarray(audio, dtype=np.float32)
+    channels = 1 if audio.ndim == 1 else audio.shape[1]
+    with sf.SoundFile(str(path), "w", sr, channels, format="OGG", subtype="VORBIS") as f:
+        for i in range(0, len(audio), block):
+            f.write(audio[i:i + block])
+
+
 def stems_dir_for(song: Path) -> Path:
     return song.parent / (song.stem + STEMS_SUFFIX)
 
@@ -209,7 +222,7 @@ def split(song: Path, model: str, force: bool) -> bool:
     mono = {"mix": origin.mean(0).numpy()}
     for name, w in stems.items():
         audio = np.clip(w.numpy().T, -1.0, 1.0)
-        sf.write(str(out_dir / f"{name}.ogg"), audio, sr, format="OGG", subtype="VORBIS")
+        write_ogg(out_dir / f"{name}.ogg", audio, sr)
         mono[name] = w.mean(0).numpy()
     (out_dir / "analysis.json").write_text(json.dumps(analyse(mono, sr), separators=(",", ":")))
     t = json.loads((out_dir / "analysis.json").read_text()).get("tempo_estimate")
@@ -228,8 +241,19 @@ def main(argv=None) -> int:
     if not songs:
         print("No mp3, ogg, wav or flac files found.")
         return 1
-    ok = all([split(s, args.model, args.force) for s in songs])
-    return 0 if ok else 2
+    failed = []
+    for song in songs:
+        try:
+            if not split(song, args.model, args.force):
+                failed.append(song.name)
+        except Exception as e:  # keep going with the other songs
+            print(f"  FAILED: {song.name}: {type(e).__name__}: {e}", file=sys.stderr)
+            failed.append(song.name)
+    if failed:
+        print(f"\n{len(failed)} song(s) failed: " + ", ".join(failed))
+    else:
+        print(f"\nAll {len(songs)} song(s) have stems.")
+    return 0 if not failed else 2
 
 
 if __name__ == "__main__":

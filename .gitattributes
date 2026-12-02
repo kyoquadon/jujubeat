@@ -3,3 +3,6 @@
 *.ogg binary
 *.wav binary
 *.mp3 binary
+*.bat text eol=crlf
+tools/stems/README.txt text eol=crlf
+tools/songs_readme.txt text eol=crlf

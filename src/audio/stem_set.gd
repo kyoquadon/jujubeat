@@ -30,7 +30,9 @@ func load_for(audio_path: String, load_audio := true) -> bool:
 	envelopes.clear()
 	onsets.clear()
 	tempo_bpm = 0.0
-	if not DirAccess.dir_exists_absolute(dir):
+	# analysis.json is written last, so a folder without it is an unfinished
+	# or crashed split: ignore it rather than load broken tracks.
+	if not FileAccess.file_exists(dir.path_join("analysis.json")):
 		return false
 	if load_audio:
 		for name in ORDER:

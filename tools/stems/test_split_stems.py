@@ -60,3 +60,15 @@ def test_find_songs_skips_stems_folders(tmp_path):
     (tmp_path / "notes.txt").write_text("x")
     found = [p.name for p in s.find_songs([tmp_path])]
     assert found == ["A.mp3"]
+
+
+def test_long_ogg_writes_in_blocks(tmp_path):
+    """Regression: a 3 min OGG written in one call crashed libsndfile 1.2.2."""
+    import pytest
+    sf = pytest.importorskip("soundfile")
+    sr = 44100
+    audio = (np.random.default_rng(0).standard_normal((sr * 180, 2)) * 0.1).astype("float32")
+    out = tmp_path / "long.ogg"
+    s.write_ogg(out, audio, sr)
+    info = sf.info(str(out))
+    assert abs(info.frames / info.samplerate - 180.0) < 0.05
