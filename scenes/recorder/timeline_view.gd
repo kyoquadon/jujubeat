@@ -24,6 +24,9 @@ const RULER := 26.0
 const NOTE_W := 10.0
 const DRAG_THRESHOLD := 4.0
 const PLAYHEAD_GRAB := 6.0     ## px either side of the playhead line that grab it
+const WAVE_H := 52.0           ## height of the waveform band under the ruler
+const WAVE := Color(0.45, 0.75, 1.0, 0.75)
+const ONSET := Color(1.0, 0.85, 0.3, 0.9)
 const ZOOM_MIN := 30.0
 const ZOOM_MAX := 900.0
 
@@ -65,6 +68,12 @@ var playhead_beat := 0.0
 var beats_per_bar := 4
 var key_labels: Array[String] = []
 var selected := {}                ## note id -> true
+## Waveform band (from StemSet): loudness 0..255 at wave_rate per second, on
+## the audio timeline, plus detected hits in seconds. Empty hides the band.
+var wave_env := PackedByteArray()
+var wave_rate := 100
+var wave_onsets := PackedFloat32Array()
+var wave_name := ""
 
 enum Mode { NONE, MOVE, MARQUEE, SEEK, PENDING_ADD }
 var _mode := Mode.NONE
@@ -85,8 +94,13 @@ func _ready() -> void:
 
 # ---- Geometry --------------------------------------------------------------
 
+## Top of the first lane: under the ruler and the waveform band if shown.
+func lanes_top() -> float:
+	return RULER + (WAVE_H if not wave_env.is_empty() else 0.0)
+
+
 func lane_height() -> float:
-	return maxf((size.y - RULER) / PanelGrid.COUNT, 8.0)
+	return maxf((size.y - lanes_top()) / PanelGrid.COUNT, 8.0)
 
 
 func beat_to_x(beat: float) -> float:
@@ -98,11 +112,11 @@ func x_to_beat(x: float) -> float:
 
 
 func lane_to_y(lane: int) -> float:
-	return RULER + lane * lane_height()
+	return lanes_top() + lane * lane_height()
 
 
 func y_to_lane(y: float) -> int:
-	return clampi(int(floor((y - RULER) / lane_height())), 0, PanelGrid.COUNT - 1)
+	return clampi(int(floor((y - lanes_top()) / lane_height())), 0, PanelGrid.COUNT - 1)
 
 
 func snap_to_grid(beat: float) -> float:
@@ -119,7 +133,7 @@ func visible_beats() -> float:
 
 ## Note id under a point (head or hold body), or -1.
 func note_at(pos: Vector2) -> int:
-	if draft == null or pos.y < RULER or pos.x < GUTTER:
+	if draft == null or pos.y < lanes_top() or pos.x < GUTTER:
 		return -1
 	var lane := y_to_lane(pos.y)
 	var best := -1
@@ -233,7 +247,7 @@ func _on_button(e: InputEventMouseButton) -> void:
 		_press_beat = x_to_beat(e.position.x)
 		_press_lane = y_to_lane(e.position.y)
 		var hit := note_at(e.position)
-		if e.position.y < RULER or (hit == -1 and near_playhead(e.position.x)):
+		if e.position.y < lanes_top() or (hit == -1 and near_playhead(e.position.x)):
 			_mode = Mode.SEEK
 			seek_started.emit()
 			seek_requested.emit(maxf(snap_to_grid(_press_beat), 0.0))
@@ -260,7 +274,7 @@ func _on_button(e: InputEventMouseButton) -> void:
 
 func _on_motion(e: InputEventMouseMotion) -> void:
 	if _mode == Mode.NONE:
-		var grab := e.position.y < RULER or (near_playhead(e.position.x) and note_at(e.position) == -1)
+		var grab := e.position.y < lanes_top() or (near_playhead(e.position.x) and note_at(e.position) == -1)
 		mouse_default_cursor_shape = Control.CURSOR_HSIZE if grab else Control.CURSOR_ARROW
 	match _mode:
 		Mode.SEEK:
@@ -346,6 +360,8 @@ func _draw() -> void:
 				draw_line(Vector2(x, RULER), Vector2(x, size.y), BEAT_LINE, 1.0)
 		b += 1.0
 
+	_draw_wave()
+
 	# Notes
 	if draft != null:
 		for n in draft.notes:
@@ -383,6 +399,9 @@ func _draw() -> void:
 				HORIZONTAL_ALIGNMENT_LEFT, -1, 12, TEXT)
 		bar += beats_per_bar
 	draw_string(font, Vector2(6, RULER - 8), "Panel", HORIZONTAL_ALIGNMENT_LEFT, GUTTER - 8, 12, TEXT)
+	if not wave_env.is_empty():
+		draw_string(font, Vector2(6, RULER + WAVE_H * 0.5 + 4), wave_name.capitalize(),
+			HORIZONTAL_ALIGNMENT_LEFT, GUTTER - 8, 12, WAVE)
 	for lane in PanelGrid.COUNT:
 		var y := lane_to_y(lane)
 		var label := str(lane + 1)
@@ -401,3 +420,39 @@ func _draw() -> void:
 		draw_colored_polygon(PackedVector2Array([
 			Vector2(px - 8, 2), Vector2(px + 8, 2), Vector2(px + 8, h - 6), Vector2(px, h), Vector2(px - 8, h - 6)]),
 			PLAYHEAD)
+
+
+## Loudness of the chosen track drawn under the ruler, with a tick on every
+## detected hit, so beats can be lined up with what is in the audio.
+func _draw_wave() -> void:
+	if wave_env.is_empty() or draft == null:
+		return
+	var top := RULER
+	var mid := top + WAVE_H * 0.5
+	draw_rect(Rect2(GUTTER, top, size.x - GUTTER, WAVE_H), Color(0.05, 0.07, 0.10))
+	var timing := draft.timing()
+	var x := GUTTER
+	while x < size.x:
+		var sec := timing.beat_to_seconds(x_to_beat(x))
+		var i := int(sec * wave_rate)
+		if i >= 0 and i < wave_env.size():
+			var h := wave_env[i] / 255.0 * (WAVE_H * 0.5 - 3.0)
+			if h >= 0.5:
+				draw_line(Vector2(x, mid - h), Vector2(x, mid + h), WAVE, 2.0)
+		x += 2.0
+	# Beat lines over the band, so hits can be compared with the grid.
+	if show_grid:
+		var b := floorf(x_to_beat(GUTTER))
+		while beat_to_x(b) < size.x:
+			var bx := beat_to_x(b)
+			if bx >= GUTTER:
+				draw_line(Vector2(bx, top), Vector2(bx, top + WAVE_H), Color(1, 1, 1, 0.22))
+			b += 1.0
+	var t0 := timing.beat_to_seconds(x_to_beat(GUTTER))
+	var t1 := timing.beat_to_seconds(x_to_beat(size.x))
+	for t in wave_onsets:
+		if t < t0 or t > t1:
+			continue
+		var ox := beat_to_x(timing.seconds_to_beat(t))
+		draw_line(Vector2(ox, top + WAVE_H - 9), Vector2(ox, top + WAVE_H), ONSET, 2.0)
+	draw_line(Vector2(GUTTER, top + WAVE_H), Vector2(size.x, top + WAVE_H), Color(1, 1, 1, 0.12))

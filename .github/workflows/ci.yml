@@ -41,6 +41,17 @@ jobs:
           path: .test-results/
           if-no-files-found: ignore
 
+  stems:
+    name: Stem splitter tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install numpy pytest
+      - run: python -m pytest -q tools/stems
+
   android:
     name: Android debug APK
     needs: test
@@ -148,9 +159,11 @@ jobs:
           $G --headless --export-debug "Windows Desktop" build/windows/jujubeat.exe
           $G --headless --export-debug "Linux" build/linux/jujubeat.x86_64
           for d in build/windows build/linux; do
-            mkdir -p "$d/songs"
+            mkdir -p "$d/songs" "$d/stem-splitter"
             cp tools/songs_readme.txt "$d/songs/README.txt"
+            cp tools/stems/split_stems.py tools/stems/README.txt "$d/stem-splitter/"
           done
+          cp tools/stems/split_stems.bat build/windows/stem-splitter/
           ls -laR build/windows build/linux
 
       - name: Upload Windows build

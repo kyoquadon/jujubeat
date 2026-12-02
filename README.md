@@ -28,7 +28,8 @@ Open **Chart recorder** from the start menu.
    - Right click deletes. `[` and `]` shorten or lengthen holds, `T` changes which cell a hold's tail sits on.
    - Ctrl+C / Ctrl+V copies the selection to the playhead, Ctrl+Z / Ctrl+Y undo and redo, Ctrl+Q (wand button) quantizes to the grid.
    - Every toolbar button has a tooltip with its shortcut.
-6. **Save** writes a `.memon` file. Keep it in the same folder as the song. **Play test** saves and plays it.
+6. **Stems (optional):** run `stem-splitter/split_stems.bat` (needs Python; see the README in that folder) to split songs into drums, bass, vocals and other. The recorder then shows a **Tracks** row: turn the full mix or any stem on or off, show a stem's waveform with its detected hits under the ruler, and **Use ... BPM** to apply the detected tempo and offset.
+7. **Save** writes a `.memon` file. Keep it in the same folder as the song. **Play test** saves and plays it.
 
 ## Develop
 - Install Godot 4.7.2 and open `project.godot`.

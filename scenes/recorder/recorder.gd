@@ -55,6 +55,14 @@ var offset_spin: SpinBox
 var latency_spin: SpinBox
 var holds_check: CheckBox
 
+var stems := StemSet.new()
+var stem_players := {}         ## stem name -> AudioStreamPlayer
+var tracks_row: HFlowContainer
+var track_buttons := {}        ## "mix" or stem name -> toggle Button
+var wave_option: OptionButton
+var tempo_button: Button
+var stems_hint: Label
+
 var open_audio_dialog: FileDialog
 var open_chart_dialog: FileDialog
 var save_dialog: FileDialog
@@ -354,7 +362,110 @@ func load_audio(path: String) -> bool:
 		title_edit.text = draft.title
 	_queue_click()
 	_set_message("Loaded %s (%.0f s)." % [path.get_file(), stream.get_length()])
+	load_stems(path)
 	return true
+
+
+# ---- Stems -----------------------------------------------------------------
+
+## Loads the stems made by the stem splitter for this song, if any.
+func load_stems(song_path: String) -> bool:
+	for p in stem_players.values():
+		p.queue_free()
+	stem_players.clear()
+	var found := stems.load_for(song_path)
+	var players: Array[AudioStreamPlayer] = [music, click]
+	for name in StemSet.ORDER:
+		if stems.streams.has(name):
+			var pl := AudioStreamPlayer.new()
+			pl.stream = stems.streams[name]
+			add_child(pl)
+			stem_players[name] = pl
+			players.append(pl)
+	clock.players = players
+	clock.setup_bus()
+	_build_track_buttons()
+	if found:
+		var note := ""
+		if stems.tempo_bpm > 0.0:
+			note = " Detected about %.1f BPM: press the tempo button to use it." % stems.tempo_bpm
+		_set_message(_message + " Stems loaded." + note)
+	return found
+
+
+## Turns a track on or off. All tracks keep playing in sync; off is silent.
+func set_track_on(name: String, on: bool) -> void:
+	var player: AudioStreamPlayer = music if name == "mix" else stem_players.get(name)
+	if player == null:
+		return
+	player.volume_db = 0.0 if on else -80.0
+	if track_buttons.has(name):
+		track_buttons[name].set_pressed_no_signal(on)
+		track_buttons[name].modulate = Color.WHITE if on else Color(1, 1, 1, 0.45)
+
+
+func set_wave_track(name: String) -> void:
+	if name == "" or not stems.envelopes.has(name):
+		timeline.wave_env = PackedByteArray()
+		timeline.wave_onsets = PackedFloat32Array()
+		timeline.wave_name = ""
+	else:
+		timeline.wave_env = stems.envelopes[name]
+		timeline.wave_onsets = stems.onsets.get(name, PackedFloat32Array())
+		timeline.wave_rate = stems.rate
+		timeline.wave_name = name
+	timeline.queue_redraw()
+
+
+func use_detected_tempo() -> void:
+	if stems.tempo_bpm <= 0.0:
+		return
+	bpm_spin.value = stems.tempo_bpm
+	offset_spin.value = stems.tempo_offset
+	_set_message("Using %.1f BPM, offset %.3f s. It is an estimate: check it with the click, and halve or double the BPM if the grid feels too slow or too fast." % [stems.tempo_bpm, stems.tempo_offset])
+
+
+func _build_track_buttons() -> void:
+	for c in tracks_row.get_children():
+		c.queue_free()
+	track_buttons.clear()
+	var label := Label.new()
+	label.text = "Tracks"
+	label.modulate = Color(1, 1, 1, 0.7)
+	tracks_row.add_child(label)
+	if stem_players.is_empty():
+		var hint := Label.new()
+		hint.text = "No stems for this song. Run stem-splitter/split_stems.bat to separate drums, bass, vocals and other."
+		hint.modulate = Color(1, 1, 1, 0.5)
+		hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		hint.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		tracks_row.add_child(hint)
+		set_wave_track("")
+		return
+	var names: Array[String] = ["mix"]
+	names.append_array(stem_players.keys())
+	for name in names:
+		var b := _button(tracks_row, name.capitalize(), func(): pass)
+		b.icon = _icon("track_" + name)
+		b.toggle_mode = true
+		b.tooltip_text = "Hear the %s on or off" % ("full song" if name == "mix" else name)
+		b.toggled.connect(func(on): set_track_on(name, on))
+		track_buttons[name] = b
+		set_track_on(name, name == "mix")
+	_sep(tracks_row)
+	var wave_names: Array[String] = ["Off"]
+	for n in stems.envelope_names():
+		wave_names.append(n.capitalize())
+	wave_option = _option(tracks_row, "Waveform", wave_names, func(i):
+		set_wave_track("" if i == 0 else stems.envelope_names()[i - 1]))
+	var default_wave := "drums" if stems.envelopes.has("drums") else ("mix" if stems.envelopes.has("mix") else "")
+	if default_wave != "":
+		wave_option.select(stems.envelope_names().find(default_wave) + 1)
+	set_wave_track(default_wave)
+	if stems.tempo_bpm > 0.0:
+		tempo_button = _button(tracks_row, "Use %.1f BPM" % stems.tempo_bpm, use_detected_tempo)
+		tempo_button.icon = _icon("track_wave")
+		tempo_button.tooltip_text = "Set BPM %.1f and offset %.3f s, estimated from the drums" % [stems.tempo_bpm, stems.tempo_offset]
 
 
 func open_chart(path: String) -> bool:
@@ -609,6 +720,9 @@ func _build_ui() -> void:
 	click_button.button_pressed = true
 	holds_check = _check(row2, "Holds", true, func(_on): pass)
 	holds_check.tooltip_text = "Record a hold when a key is held for half a beat or more"
+
+	# Row 3: stems (filled in when a song is loaded)
+	tracks_row = _flow(col)
 
 	# Body: board and timeline (stacked on tall screens)
 	body = BoxContainer.new()

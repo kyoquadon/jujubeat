@@ -15,6 +15,13 @@
 | Metronome click track | Generated at runtime by `src/audio/metronome.gd` (sine clicks) for charts with no audio file. No audio file is stored | Original code, owned by the project | Yes (code only) |
 | Placeholder markers and board | Drawn in code by `scenes/board_view.gd` (plain squares and lines), no textures | Original code, owned by the project | Yes (code only) |
 
+## Tools that run on a player's own PC (not bundled in the game)
+
+| Item | Use | Licence |
+|---|---|---|
+| Demucs 4.1.0 (facebookresearch/demucs), installed by `stem-splitter/split_stems.bat` | Splits songs into stems for charting | Code MIT. Pretrained weights: licence unclear, possibly research use only. Stems stay on the player's machine and are never committed or shipped |
+| PyTorch, soundfile (libsndfile), numpy | Dependencies of the stem splitter | BSD-style / LGPL (libsndfile, dynamically linked) |
+
 ## Reference code (read, not bundled)
 
 | Item | Use | Licence |

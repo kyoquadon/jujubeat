@@ -1,0 +1,62 @@
+"""Tests for the analysis half of split_stems.py (numpy only, no Demucs).
+Run: python -m pytest tools/stems
+"""
+import numpy as np
+
+import split_stems as s
+
+SR = 22050
+
+
+def clicks(bpm: float, offset: float, seconds: float, eighths: bool = False):
+    """Decaying noise bursts on every beat (and optionally every half beat)."""
+    rng = np.random.default_rng(0)
+    out = np.zeros(int(seconds * SR))
+    step = 60.0 / bpm / (2 if eighths else 1)
+    t = offset
+    k = 0
+    while t < seconds - 0.1:
+        i = int(t * SR)
+        n = int(0.05 * SR)
+        amp = 1.0 if k % (2 if eighths else 1) == 0 else 0.4
+        out[i:i + n] += rng.standard_normal(n) * np.exp(-np.arange(n) / (0.01 * SR)) * amp
+        t += step
+        k += 1
+    return out
+
+
+def test_envelope_range_and_rate():
+    env = s.envelope(clicks(120, 0.5, 4.0), SR)
+    assert len(env) == 4 * s.ENV_RATE
+    assert max(env) == 255 and min(env) >= 0
+
+
+def test_onsets_land_on_the_clicks():
+    flux = s.onset_strength(clicks(100, 0.3, 8.0), SR)
+    found = np.array(s.pick_onsets(flux))
+    truth = 0.3 + np.arange(13) * 0.6
+    hits = sum(np.min(np.abs(found - x)) < 0.03 for x in truth)
+    assert hits >= 12
+
+
+def test_tempo_and_offset():
+    t = s.estimate_tempo(s.onset_strength(clicks(90, 0.5, 20.0, eighths=True), SR))
+    assert abs(t["bpm"] - 90) < 1.5
+    period = 60 / t["bpm"]
+    assert min(abs(t["offset"] - 0.5) % period, period - abs(t["offset"] - 0.5) % period) < 0.04
+
+
+def test_analyse_shape():
+    a = s.analyse({"mix": clicks(120, 0.0, 6.0), "drums": clicks(120, 0.0, 6.0)}, SR)
+    assert set(a["tracks"]) == {"mix", "drums"}
+    assert "tempo_estimate" in a
+    assert abs(a["duration"] - 6.0) < 0.01
+
+
+def test_find_songs_skips_stems_folders(tmp_path):
+    (tmp_path / "A.stems").mkdir()
+    (tmp_path / "A.stems" / "drums.mp3").write_bytes(b"x")
+    (tmp_path / "A.mp3").write_bytes(b"x")
+    (tmp_path / "notes.txt").write_text("x")
+    found = [p.name for p in s.find_songs([tmp_path])]
+    assert found == ["A.mp3"]

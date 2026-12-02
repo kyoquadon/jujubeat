@@ -70,7 +70,8 @@ func _walk(dir: String, depth: int, audio: PackedStringArray) -> void:
 	var subs := Array(DirAccess.get_directories_at(dir))
 	subs.sort()
 	for s in subs:
-		if not s.begins_with("."):
+		# Stems made by tools/stems/split_stems.py are not songs of their own.
+		if not s.begins_with(".") and not s.ends_with(StemSet.SUFFIX):
 			_walk(dir.path_join(s), depth + 1, audio)
 
 

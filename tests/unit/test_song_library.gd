@@ -17,6 +17,9 @@ func before_each() -> void:
 	_write(ROOT.path_join("pack/new/b.ogg"), "x")
 	_write(ROOT.path_join("c.wav"), "x")
 	_write(ROOT.path_join("notes.txt"), "ignored")
+	# Stems of b.ogg must not show up as songs.
+	DirAccess.make_dir_recursive_absolute(ROOT.path_join("pack/new/b.stems"))
+	_write(ROOT.path_join("pack/new/b.stems/drums.ogg"), "x")
 
 
 func after_each() -> void:
