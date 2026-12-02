@@ -1,0 +1,32 @@
+; Engine configuration file.
+; Godot 4.7
+
+config_version=5
+
+[application]
+
+config/name="jujubeat"
+config/description="A 4x4 panel rhythm game for tablets, later for a physical controller."
+run/main_scene="res://scenes/touch_test.tscn"
+config/features=PackedStringArray("4.7", "Mobile")
+
+[display]
+
+window/size/viewport_width=1024
+window/size/viewport_height=1024
+window/stretch/mode="canvas_items"
+window/stretch/aspect="keep"
+window/handheld/orientation=1
+
+[input_devices]
+
+pointing/emulate_touch_from_mouse=true
+
+[audio]
+
+driver/output_latency=15
+
+[rendering]
+
+renderer/rendering_method="mobile"
+textures/vram_compression/import_etc2_astc=true

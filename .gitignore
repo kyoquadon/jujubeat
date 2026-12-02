@@ -1,0 +1,23 @@
+# Godot
+.godot/
+*.import
+export.cfg
+export_credentials.cfg
+*.translation
+
+# Fetched tooling
+addons/gut/
+
+# Build and test output
+build/
+.test-results/
+
+# Signing keys never go in git
+*.keystore
+*.jks
+
+# Privately owned songs and charts stay local (see CLAUDE.md, content rules)
+import/
+!import/README.md
+
+.DS_Store
