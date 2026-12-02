@@ -20,6 +20,7 @@ func before_each() -> void:
 			"drums": {"env": [255, 0, 255], "onsets": [0.0, 0.5, 1.0]},
 		},
 		"tempo_estimate": {"bpm": 120.0, "offset": 0.02},
+		"tempo_candidates": [{"bpm": 120.0, "offset": 0.02}, {"bpm": 180.0, "offset": 0.1}],
 	}
 	var f := FileAccess.open(STEMS + "/analysis.json", FileAccess.WRITE)
 	f.store_string(JSON.stringify(analysis))
@@ -100,3 +101,30 @@ func test_clicking_the_wave_band_seeks() -> void:
 	view._gui_input(e)
 	assert_signal_emitted(view, "seek_started")
 	assert_eq(view.draft.notes.size(), 0)
+
+
+func test_tempo_candidates_pickable() -> void:
+	var rec: ChartRecorder = load("res://scenes/recorder/recorder.tscn").instantiate()
+	add_child_autofree(rec)
+	rec.load_audio(ProjectSettings.globalize_path(SONG))
+	assert_eq(rec.stems.tempo_candidates.size(), 2)
+	rec._on_tempo_menu(1)
+	assert_almost_eq(rec.draft.bpm(), 180.0, 0.001)
+	assert_almost_eq(rec.draft.offset, 0.1, 0.0001)
+	rec._on_tempo_menu(101)
+	assert_almost_eq(rec.draft.bpm(), 90.0, 0.001, "halve")
+
+
+func test_slow_speed_compensates_effect_delay() -> void:
+	var rec: ChartRecorder = load("res://scenes/recorder/recorder.tscn").instantiate()
+	add_child_autofree(rec)
+	assert_eq(rec.clock.effect_latency(), 0.0)
+	rec.clock.set_speed(0.5)
+	assert_almost_eq(rec.clock.effect_latency(), 2048.0 / AudioServer.get_mix_rate(), 0.0001)
+
+
+func test_how_to_tab_exists() -> void:
+	var rec: ChartRecorder = load("res://scenes/recorder/recorder.tscn").instantiate()
+	add_child_autofree(rec)
+	assert_eq(rec.tabs.get_tab_count(), 2)
+	assert_eq(rec.tabs.get_tab_title(1), "How to")

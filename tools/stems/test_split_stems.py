@@ -39,9 +39,16 @@ def test_onsets_land_on_the_clicks():
     assert hits >= 12
 
 
+def test_candidates_include_true_tempo():
+    flux = s.onset_strength(clicks(90, 0.5, 20.0, eighths=True), SR)
+    bpms = [c["bpm"] for c in s.tempo_candidates(flux)]
+    assert any(abs(b - 90) < 1.5 for b in bpms), bpms
+    assert len(bpms) >= 2
+
+
 def test_tempo_and_offset():
-    t = s.estimate_tempo(s.onset_strength(clicks(90, 0.5, 20.0, eighths=True), SR))
-    assert abs(t["bpm"] - 90) < 1.5
+    cands = s.tempo_candidates(s.onset_strength(clicks(90, 0.5, 20.0, eighths=True), SR))
+    t = next(c for c in cands if abs(c["bpm"] - 90) < 1.5)
     period = 60 / t["bpm"]
     assert min(abs(t["offset"] - 0.5) % period, period - abs(t["offset"] - 0.5) % period) < 0.04
 
@@ -50,6 +57,7 @@ def test_analyse_shape():
     a = s.analyse({"mix": clicks(120, 0.0, 6.0), "drums": clicks(120, 0.0, 6.0)}, SR)
     assert set(a["tracks"]) == {"mix", "drums"}
     assert "tempo_estimate" in a
+    assert a["tempo_candidates"][0] == a["tempo_estimate"]
     assert abs(a["duration"] - 6.0) < 0.01
 
 

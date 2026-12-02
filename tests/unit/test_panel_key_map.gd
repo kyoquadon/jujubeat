@@ -65,3 +65,16 @@ func test_reset() -> void:
 	map.assign(3, KEY_L)
 	map.reset()
 	assert_eq(map.keys, PanelGrid.DEFAULT_KEYS)
+
+
+func test_short_labels_fit() -> void:
+	map.assign(0, KEY_BACKSPACE)
+	map.assign(1, KEY_KP_7)
+	map.assign(2, KEY_KP_DIVIDE)
+	map.assign(3, KEY_NUMLOCK)
+	assert_eq(map.short_label_for(0), "Bksp")
+	assert_eq(map.short_label_for(1), "7")
+	assert_eq(map.short_label_for(2), "/")
+	assert_eq(map.short_label_for(3), "NumLk")
+	for i in PanelGrid.COUNT:
+		assert_lte(map.short_label_for(i).length(), 5)

@@ -151,7 +151,7 @@ func _reset_keys() -> void:
 
 func _refresh_labels() -> void:
 	for i in PanelGrid.COUNT:
-		_labels[i].text = input.key_map.label_for(i)
+		_labels[i].text = input.key_map.short_label_for(i)
 
 
 # ---- Status --------------------------------------------------------------

@@ -33,6 +33,7 @@ func setup_bus() -> void:
 		AudioServer.set_bus_send(_bus, "Master")
 		var shift := AudioEffectPitchShift.new()
 		shift.oversampling = 8
+		shift.fft_size = AudioEffectPitchShift.FFT_SIZE_2048
 		AudioServer.add_bus_effect(_bus, shift)
 	for p in players:
 		p.bus = BUS_NAME
@@ -96,11 +97,22 @@ func now() -> float:
 		_paused_at = maxf(_last, 0.0) if main != null else _paused_at
 		playing = false
 		return _paused_at
-	var since_mix := AudioServer.get_time_since_last_mix() - AudioServer.get_output_latency()
+	var since_mix := AudioServer.get_time_since_last_mix() - AudioServer.get_output_latency() \
+		- effect_latency()
 	var t := main.get_playback_position() + since_mix * speed
 	t = maxf(t, _last)
 	_last = t
 	return t
+
+
+## Extra delay (real seconds) the pitch-shift effect adds when slowed down.
+## It buffers one FFT frame (2048 samples) before sound comes out; measured
+## about 50 ms at 44.1 kHz. Without this, the playhead ran ahead of the sound
+## at 75% and 50% and recorded notes landed late.
+func effect_latency() -> float:
+	if is_equal_approx(speed, 1.0) or _bus == -1:
+		return 0.0
+	return 2048.0 / AudioServer.get_mix_rate()
 
 
 func _main_player() -> AudioStreamPlayer:

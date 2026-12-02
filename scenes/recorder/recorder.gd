@@ -60,7 +60,8 @@ var stem_players := {}         ## stem name -> AudioStreamPlayer
 var tracks_row: HFlowContainer
 var track_buttons := {}        ## "mix" or stem name -> toggle Button
 var wave_option: OptionButton
-var tempo_button: Button
+var tempo_button: MenuButton
+var tabs: TabContainer
 var stems_hint: Label
 
 var open_audio_dialog: FileDialog
@@ -355,6 +356,7 @@ func load_audio(path: String) -> bool:
 		return false
 	clock.pause()
 	music.stream = stream
+	timeline.song_seconds = stream.get_length()
 	audio_path = path
 	draft.audio_file = path.get_file()
 	if draft.title == "":
@@ -363,6 +365,7 @@ func load_audio(path: String) -> bool:
 	_queue_click()
 	_set_message("Loaded %s (%.0f s)." % [path.get_file(), stream.get_length()])
 	load_stems(path)
+	go_to_start()
 	return true
 
 
@@ -387,8 +390,8 @@ func load_stems(song_path: String) -> bool:
 	_build_track_buttons()
 	if found:
 		var note := ""
-		if stems.tempo_bpm > 0.0:
-			note = " Detected about %.1f BPM: press the tempo button to use it." % stems.tempo_bpm
+		if not stems.tempo_candidates.is_empty():
+			note = " Pick a tempo from Detected tempo to line the grid up."
 		_set_message(_message + " Stems loaded." + note)
 	return found
 
@@ -417,12 +420,26 @@ func set_wave_track(name: String) -> void:
 	timeline.queue_redraw()
 
 
-func use_detected_tempo() -> void:
-	if stems.tempo_bpm <= 0.0:
+## Applies tempo candidate `index` (0 = best match).
+func use_detected_tempo(index: int = 0) -> void:
+	if index < 0 or index >= stems.tempo_candidates.size():
 		return
-	bpm_spin.value = stems.tempo_bpm
-	offset_spin.value = stems.tempo_offset
-	_set_message("Using %.1f BPM, offset %.3f s. It is an estimate: check it with the click, and halve or double the BPM if the grid feels too slow or too fast." % [stems.tempo_bpm, stems.tempo_offset])
+	var c: Dictionary = stems.tempo_candidates[index]
+	bpm_spin.value = c.bpm
+	offset_spin.value = c.offset
+	_set_message("Using %.1f BPM, offset %.3f s. Play with the click on: if the clicks drift from the drums, try another tempo from the list." % [c.bpm, c.offset])
+
+
+func _on_tempo_menu(id: int) -> void:
+	match id:
+		100:
+			bpm_spin.value = draft.bpm() * 2.0
+			_set_message("Doubled to %.1f BPM." % draft.bpm())
+		101:
+			bpm_spin.value = draft.bpm() / 2.0
+			_set_message("Halved to %.1f BPM." % draft.bpm())
+		_:
+			use_detected_tempo(id)
 
 
 func _build_track_buttons() -> void:
@@ -462,10 +479,23 @@ func _build_track_buttons() -> void:
 	if default_wave != "":
 		wave_option.select(stems.envelope_names().find(default_wave) + 1)
 	set_wave_track(default_wave)
-	if stems.tempo_bpm > 0.0:
-		tempo_button = _button(tracks_row, "Use %.1f BPM" % stems.tempo_bpm, use_detected_tempo)
-		tempo_button.icon = _icon("track_wave")
-		tempo_button.tooltip_text = "Set BPM %.1f and offset %.3f s, estimated from the drums" % [stems.tempo_bpm, stems.tempo_offset]
+	_sep(tracks_row)
+	tempo_button = MenuButton.new()
+	tempo_button.text = "Detected tempo"
+	tempo_button.icon = _icon("track_wave")
+	tempo_button.flat = false
+	tempo_button.focus_mode = Control.FOCUS_NONE
+	tempo_button.tooltip_text = "Tempos found in the drums. Detection can pick half, double or 2/3 of the real tempo: try the candidates and keep the one where the click matches the song."
+	var menu := tempo_button.get_popup()
+	for i in stems.tempo_candidates.size():
+		var c: Dictionary = stems.tempo_candidates[i]
+		menu.add_item("%.1f BPM   (offset %.3f s)%s" % [c.bpm, c.offset, "   best match" if i == 0 else ""], i)
+	if not stems.tempo_candidates.is_empty():
+		menu.add_separator()
+	menu.add_item("Double the current BPM", 100)
+	menu.add_item("Halve the current BPM", 101)
+	menu.id_pressed.connect(_on_tempo_menu)
+	tracks_row.add_child(tempo_button)
 
 
 func open_chart(path: String) -> bool:
@@ -615,7 +645,7 @@ func _set_message(text: String) -> void:
 func _refresh_key_labels() -> void:
 	var labels: Array[String] = []
 	for i in PanelGrid.COUNT:
-		labels.append(input.key_map.label_for(i))
+		labels.append(input.key_map.short_label_for(i))
 	board.key_labels = labels
 	timeline.key_labels = labels
 
@@ -648,9 +678,13 @@ func _build_ui() -> void:
 	for side in ["left", "right", "top", "bottom"]:
 		margin.add_theme_constant_override("margin_" + side, 10)
 	add_child(margin)
+	tabs = TabContainer.new()
+	margin.add_child(tabs)
 	var col := VBoxContainer.new()
+	col.name = "Recorder"
 	col.add_theme_constant_override("separation", 8)
-	margin.add_child(col)
+	tabs.add_child(col)
+	tabs.add_child(_build_how_to())
 
 	# Row 1: files, edit and song info
 	var row1 := _flow(col)
@@ -745,13 +779,6 @@ func _build_ui() -> void:
 	status = Label.new()
 	status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	col.add_child(status)
-	var help := Label.new()
-	help.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	help.modulate = Color(1, 1, 1, 0.55)
-	help.text = "Drag the red playhead (or the ruler) to jump; Play continues from there. " \
-		+ "Click empty space to add, Shift+click or drag a box to select several, drag to move, right click to delete. " \
-		+ "Arrows nudge, [ ] hold length, T hold tail, Ctrl+C/V copy and paste, Ctrl+Z undo, Ctrl+Q quantize, G snap on/off, B beat lines."
-	col.add_child(help)
 
 	input = PanelInput.new()
 	input.use_saved_keys = true
@@ -771,6 +798,54 @@ func _build_ui() -> void:
 
 	resized.connect(_on_resized)
 	_on_resized()
+
+
+const HOW_TO := """[b]Getting a song ready[/b]
+1. Open a song (mp3, ogg or wav) with the song button, or pick "Chart this song" on the start menu.
+2. Optional: run stem-splitter/split_stems.bat first. The Tracks row then lets you hear the full mix or any single track, shows a track's waveform under the ruler (yellow ticks are detected hits), and offers Detected tempo.
+3. Set the BPM and Offset so the metronome click lines up with the beat. Use Detected tempo, Tap BPM, or type them. If the click drifts, try another detected tempo, or double or halve it.
+
+[b]Recording[/b]
+- Record (Ctrl+R) arms recording. Play (Space) plays from the playhead; the button left of it plays from the start.
+- Press the panel keys (or touch the board) along with the music. Holding a key for half a beat or more records a hold (turn off Holds to record taps only).
+- Speed 75% or 50% slows the song down without changing its pitch.
+- Drag the red playhead, the ruler or the waveform to jump anywhere. If it is playing, it carries on from where you let go.
+
+[b]Grid and snapping[/b]
+- Grid sets how each beat is broken down: 1 beat down to 1/32. 1/3, 1/6, 1/12 and 1/24 are for triplets.
+- Magnet (G) turns snapping on or off. With it off, notes go exactly where you put them.
+- Dots (B) shows or hides the beat lines. Bar lines always show.
+- Wand (Ctrl+Q) quantizes: moves notes onto the grid (the selection, or all notes if nothing is selected).
+
+[b]Editing on the timeline[/b]
+- Click empty space to add a note. While paused, a panel key adds a note at the playhead.
+- Click a note to select it. Shift+click adds or removes notes. Drag a box over empty space to select a group (hold Shift to keep the current selection). Ctrl+A selects all, Esc clears.
+- Drag a selected note to move the whole selection. Left/Right moves it one grid step, Up/Down one panel.
+- Right click deletes a note, or the whole selection if the note is part of it. Delete also works.
+- [ and ] shorten or lengthen holds. T changes which cell a hold's tail sits on.
+- Ctrl+C copies the selection; Ctrl+V pastes it at the playhead.
+- Ctrl+Z undo, Ctrl+Y redo. Mouse wheel scrolls; Ctrl+wheel zooms (or use the zoom buttons).
+
+[b]Saving[/b]
+- Save (Ctrl+S) writes a .memon chart. Keep it in the same folder as its song so the game finds it.
+- Play test saves and plays the chart in the game.
+- Key delay ms shifts recorded notes earlier if your presses land late.
+"""
+
+
+func _build_how_to() -> Control:
+	var scroll := ScrollContainer.new()
+	scroll.name = "How to"
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	var text := RichTextLabel.new()
+	text.bbcode_enabled = true
+	text.fit_content = true
+	text.scroll_active = false
+	text.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	text.add_theme_constant_override("line_separation", 4)
+	text.text = HOW_TO
+	scroll.add_child(text)
+	return scroll
 
 
 func _on_resized() -> void:

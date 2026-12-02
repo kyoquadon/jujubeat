@@ -98,7 +98,7 @@ func _ready() -> void:
 	board.gap = input.gap
 	board.key_labels.clear()
 	for i in PanelGrid.COUNT:
-		board.key_labels.append(input.key_map.label_for(i))
+		board.key_labels.append(input.key_map.short_label_for(i))
 
 	music.stream = _load_audio()
 	if clock_override != null:

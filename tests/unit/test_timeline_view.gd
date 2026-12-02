@@ -186,3 +186,24 @@ func test_snap_div_setter_keeps_old_callers_working() -> void:
 	view.snap_div = 8
 	assert_true(view.snap_enabled)
 	assert_eq(view.grid_div, 8)
+
+
+func test_scrolling_stays_on_the_song() -> void:
+	view.song_seconds = 30.0              # 60 beats at 120 BPM
+	view.scroll_beat = -500.0
+	view.clamp_scroll()
+	assert_gte(view.scroll_beat, -1.0 - 0.001, "cannot scroll far before the song")
+	view.scroll_beat = 10000.0
+	view.clamp_scroll()
+	assert_lte(view.scroll_beat, 61.0, "cannot scroll far past the end")
+
+
+func test_wheel_cannot_leave_the_song() -> void:
+	view.song_seconds = 10.0
+	for i in 200:
+		var e := InputEventMouseButton.new()
+		e.button_index = MOUSE_BUTTON_WHEEL_UP
+		e.pressed = true
+		e.position = Vector2(400, 100)
+		view._gui_input(e)
+	assert_gte(view.scroll_beat, -1.0 - 0.001)

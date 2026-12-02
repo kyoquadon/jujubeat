@@ -103,46 +103,65 @@ def pick_onsets(flux, rate: int = ENV_RATE, min_gap_s: float = 0.06, delta: floa
     return out
 
 
-def estimate_tempo(flux, rate: int = ENV_RATE, lo: float = 60.0, hi: float = 200.0,
-                   prior_bpm: float = 110.0, prior_octaves: float = 0.6):
-    """BPM and beat-0 offset (s) from the onset strength. An estimate only.
+def tempo_candidates(flux, rate: int = ENV_RATE, lo: float = 60.0, hi: float = 220.0,
+                     count: int = 4):
+    """Likely tempos, best first: [{"bpm", "offset"}, ...]. Estimates only.
 
-    Hits on every half or third of a beat make several tempos line up equally
-    well (for example 60, 90 and 180 BPM for a 90 BPM song with eighth-note
-    hi-hats), so the autocorrelation score is weighted towards the range most
-    songs sit in (log-normal around prior_bpm). Half or double the result if
-    it feels wrong.
+    Detection often confuses a song's tempo with half, double, or 2/3 of it
+    (Far east nightbird, 180 BPM, scores 120, 89.5 and 181.5 almost equally),
+    so several candidates are kept and the player picks the one that fits.
+    Each candidate is a peak of the onset autocorrelation; near-duplicates
+    (within 3%) are merged. A mild preference for common tempos breaks ties.
     """
     import numpy as np
     if len(flux) < rate * 4:
-        return None
+        return []
     x = flux - flux.mean()
     ac = np.correlate(x, x, mode="full")[len(x) - 1:]
     if ac[0] <= 0:
-        return None
+        return []
     ac = ac / ac[0]
     lags = np.arange(len(ac))
-    best_bpm, best_score = None, -1e18
-    for bpm10 in range(int(lo * 10), int(hi * 10) + 1):
-        bpm = bpm10 / 10.0
-        lag = rate * 60.0 / bpm
-        if lag >= len(ac) - 1:
-            continue
-        prior = np.exp(-0.5 * (np.log2(bpm / prior_bpm) / prior_octaves) ** 2)
-        score = float(np.interp(lag, lags, ac)) * prior
-        if score > best_score:
-            best_bpm, best_score = bpm, score
-    if best_bpm is None:
-        return None
-    period = rate * 60.0 / best_bpm
-    # Phase: which offset within one beat lines up best with the hits.
-    best_phase, best_sum = 0.0, -1.0
-    for p in np.arange(0, period, 0.5):
-        pos = np.arange(p, len(flux) - 1, period)
-        s = np.interp(pos, np.arange(len(flux)), flux).sum()
-        if s > best_sum:
-            best_phase, best_sum = p, s
-    return {"bpm": round(float(best_bpm), 2), "offset": round(float(best_phase / rate), 3)}
+    bpms = np.arange(lo, hi + 0.001, 0.5)
+    raw = np.array([np.interp(rate * 60.0 / b, lags, ac) for b in bpms])
+    prior = np.exp(-0.5 * (np.log2(bpms / 130.0) / 1.0) ** 2)
+    score = raw * (0.85 + 0.15 * prior)
+    peaks = [i for i in range(1, len(bpms) - 1)
+             if score[i] >= score[i - 1] and score[i] > score[i + 1] and raw[i] > 0.05]
+    peaks.sort(key=lambda i: -score[i])
+    chosen = []
+    for i in peaks:
+        b = float(bpms[i])
+        if all(abs(b - c) / c > 0.03 for c in chosen):
+            chosen.append(b)
+        if len(chosen) == count:
+            break
+    out = []
+    for b in chosen:
+        # Refine to 0.1 BPM: one beat is only a few 10 ms frames at fast
+        # tempos, so also score 2, 4 and 8 beats apart for finer resolution.
+        fine = np.arange(b - 2.0, b + 2.01, 0.1)
+
+        def refine_score(f):
+            lag = rate * 60.0 / f
+            return sum(np.interp(k * lag, lags, ac) for k in (1, 2, 4, 8) if k * lag < len(ac) - 1)
+
+        b = float(fine[np.argmax([refine_score(f) for f in fine])])
+        period = rate * 60.0 / b
+        best_phase, best_sum = 0.0, -1.0
+        for ph in np.arange(0, period, 0.5):
+            pos = np.arange(ph, len(flux) - 1, period)
+            ssum = np.interp(pos, np.arange(len(flux)), flux).sum()
+            if ssum > best_sum:
+                best_phase, best_sum = ph, ssum
+        out.append({"bpm": round(b, 1), "offset": round(float(best_phase / rate), 3)})
+    return out
+
+
+def estimate_tempo(flux, rate: int = ENV_RATE):
+    """The best tempo candidate, or None."""
+    c = tempo_candidates(flux, rate)
+    return c[0] if c else None
 
 
 def analyse(tracks: dict, sr: int) -> dict:
@@ -160,9 +179,10 @@ def analyse(tracks: dict, sr: int) -> dict:
     if beat_source is None:
         beat_source = tracks.get("mix")
     if beat_source is not None:
-        tempo = estimate_tempo(onset_strength(np.asarray(beat_source, dtype=np.float64), sr))
-        if tempo:
-            out["tempo_estimate"] = tempo
+        cands = tempo_candidates(onset_strength(np.asarray(beat_source, dtype=np.float64), sr))
+        if cands:
+            out["tempo_estimate"] = cands[0]
+            out["tempo_candidates"] = cands
     return out
 
 
@@ -183,6 +203,32 @@ def write_ogg(path: Path, audio, sr: int, block: int = 32768) -> None:
 
 def stems_dir_for(song: Path) -> Path:
     return song.parent / (song.stem + STEMS_SUFFIX)
+
+
+def reanalyse(song: Path) -> bool:
+    """Rebuilds analysis.json from existing stems, without running Demucs."""
+    import soundfile as sf
+    out_dir = stems_dir_for(song)
+    if not out_dir.is_dir():
+        print(f"skip (no stems yet): {song.name}")
+        return True
+    mono = {}
+    data, sr = sf.read(str(song), always_2d=True, dtype="float32")
+    mono["mix"] = data.mean(axis=1)
+    for name in ("drums", "bass", "vocals", "other"):
+        p = out_dir / f"{name}.ogg"
+        if p.exists():
+            d, sr2 = sf.read(str(p), always_2d=True, dtype="float32")
+            if sr2 != sr:
+                # Analysis works per 1/100 s, so a plain index map is enough here.
+                import numpy as np
+                idx = (np.arange(int(len(d) * sr / sr2)) * sr2 / sr).astype(int)
+                d = d[idx]
+            mono[name] = d.mean(axis=1)
+    (out_dir / "analysis.json").write_text(json.dumps(analyse(mono, sr), separators=(",", ":")))
+    c = json.loads((out_dir / "analysis.json").read_text()).get("tempo_candidates", [])
+    print(f"reanalysed: {song.name}  tempo candidates: " + ", ".join(f"{t['bpm']}" for t in c))
+    return True
 
 
 def find_songs(paths: list[Path]) -> list[Path]:
@@ -227,7 +273,8 @@ def split(song: Path, model: str, force: bool) -> bool:
     (out_dir / "analysis.json").write_text(json.dumps(analyse(mono, sr), separators=(",", ":")))
     t = json.loads((out_dir / "analysis.json").read_text()).get("tempo_estimate")
     if t:
-        print(f"  done. tempo estimate {t['bpm']} BPM, offset {t['offset']} s")
+        cands = json.loads((out_dir / "analysis.json").read_text()).get("tempo_candidates", [])
+        print("  done. tempo candidates: " + ", ".join(f"{c['bpm']}" for c in cands) + " BPM")
     return True
 
 
@@ -236,6 +283,8 @@ def main(argv=None) -> int:
     ap.add_argument("paths", nargs="+", type=Path)
     ap.add_argument("--force", action="store_true", help="redo songs that already have stems")
     ap.add_argument("--model", default="htdemucs", help="Demucs model (htdemucs, htdemucs_ft)")
+    ap.add_argument("--reanalyse", action="store_true",
+                    help="only rebuild analysis.json (waveforms, hits, tempo) from existing stems")
     args = ap.parse_args(argv)
     songs = find_songs(args.paths)
     if not songs:
@@ -244,7 +293,8 @@ def main(argv=None) -> int:
     failed = []
     for song in songs:
         try:
-            if not split(song, args.model, args.force):
+            ok = reanalyse(song) if args.reanalyse else split(song, args.model, args.force)
+            if not ok:
                 failed.append(song.name)
         except Exception as e:  # keep going with the other songs
             print(f"  FAILED: {song.name}: {type(e).__name__}: {e}", file=sys.stderr)

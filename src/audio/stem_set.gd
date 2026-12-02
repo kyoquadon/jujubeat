@@ -17,6 +17,9 @@ var envelopes := {}        ## name -> PackedByteArray (includes "mix")
 var onsets := {}           ## name -> PackedFloat32Array of seconds
 var tempo_bpm := 0.0       ## 0 when there is no estimate
 var tempo_offset := 0.0
+## Likely tempos, best first: [{bpm, offset}]. Detection can pick half,
+## double or 2/3 of the real tempo, so the player chooses among these.
+var tempo_candidates: Array[Dictionary] = []
 
 
 static func dir_for(audio_path: String) -> String:
@@ -73,6 +76,10 @@ func _load_analysis(path: String) -> void:
 	var tempo: Dictionary = data.get("tempo_estimate", {})
 	tempo_bpm = float(tempo.get("bpm", 0.0))
 	tempo_offset = float(tempo.get("offset", 0.0))
+	for c in data.get("tempo_candidates", []):
+		tempo_candidates.append({"bpm": float(c.get("bpm", 0.0)), "offset": float(c.get("offset", 0.0))})
+	if tempo_candidates.is_empty() and tempo_bpm > 0.0:
+		tempo_candidates.append({"bpm": tempo_bpm, "offset": tempo_offset})
 
 
 static func _load_stream(path: String) -> AudioStream:

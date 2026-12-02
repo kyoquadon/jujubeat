@@ -19,7 +19,7 @@ signal seek_started      ## the player grabbed the playhead or the ruler
 signal seek_finished     ## and let go
 signal selection_changed
 
-const GUTTER := 64.0
+const GUTTER := 84.0
 const RULER := 26.0
 const NOTE_W := 10.0
 const DRAG_THRESHOLD := 4.0
@@ -74,6 +74,8 @@ var wave_env := PackedByteArray()
 var wave_rate := 100
 var wave_onsets := PackedFloat32Array()
 var wave_name := ""
+## Length of the loaded audio in seconds (0 = none). Keeps scrolling on the song.
+var song_seconds := 0.0
 
 enum Mode { NONE, MOVE, MARQUEE, SEEK, PENDING_ADD }
 var _mode := Mode.NONE
@@ -156,6 +158,7 @@ func follow(beat: float) -> void:
 	var span := visible_beats()
 	if beat < scroll_beat + span * 0.1 or beat > scroll_beat + span * 0.75:
 		scroll_beat = beat - span * 0.25
+		clamp_scroll()
 		queue_redraw()
 
 
@@ -163,7 +166,22 @@ func zoom_by(factor: float, around_x: float) -> void:
 	var anchor := x_to_beat(around_x)
 	px_per_beat = clampf(px_per_beat * factor, ZOOM_MIN, ZOOM_MAX)
 	scroll_beat = anchor - (around_x - GUTTER) / px_per_beat
+	clamp_scroll()
 	queue_redraw()
+
+
+## Keeps the view on the song: from just before the audio starts to just
+## after it (or the last note) ends, so it never scrolls into empty space.
+func clamp_scroll() -> void:
+	if draft == null:
+		return
+	var timing := draft.timing()
+	var first := minf(timing.seconds_to_beat(0.0), 0.0) - 1.0
+	var end_beat := draft.last_beat() + 4.0
+	if song_seconds > 0.0:
+		end_beat = maxf(end_beat, timing.seconds_to_beat(song_seconds) + 1.0)
+	var last := maxf(end_beat - visible_beats() * 0.5, first)
+	scroll_beat = clampf(scroll_beat, first, last)
 
 
 # ---- Selection -------------------------------------------------------------
@@ -222,6 +240,7 @@ func _on_button(e: InputEventMouseButton) -> void:
 			zoom_by(1.15 if dir < 0 else 1.0 / 1.15, e.position.x)
 		else:
 			scroll_beat += dir * visible_beats() * 0.1
+			clamp_scroll()
 			queue_redraw()
 		accept_event()
 		return
@@ -406,7 +425,7 @@ func _draw() -> void:
 		var y := lane_to_y(lane)
 		var label := str(lane + 1)
 		if lane < key_labels.size() and key_labels[lane] != "":
-			label += " [%s]" % key_labels[lane]
+			label += "  %s" % key_labels[lane]
 		draw_string(font, Vector2(6, y + lh * 0.5 + fs * 0.35), label,
 			HORIZONTAL_ALIGNMENT_LEFT, GUTTER - 8, fs, TEXT)
 		if PanelGrid.col_of(lane) == 0 and lane > 0:
