@@ -19,7 +19,10 @@ A 4x4 panel rhythm game that plays like the arcade game jubeat. Tablets first (A
 - Godot 4.7, GDScript, mobile renderer. Engine binary is not in the repo.
 - `src/core/` pure logic with no nodes where possible (grid, chart, judge, score). Easy to unit test.
 - `src/input/` every device ends up as `PanelInput.panel_pressed(index, time_usec)`. Panels are 0..15, left to right, top to bottom.
-- `scenes/` UI and gameplay scenes. Current main scene is `touch_test.tscn` (multi-touch smoke test).
+- `src/audio/` audio clock (song time from the audio hardware) and the generated metronome.
+- `scenes/` UI and gameplay scenes. Main scene is `start_menu.tscn`; it opens `play.tscn` (play loop) and `touch_test.tscn` (multi-touch smoke test and key remapping).
+- `charts/` bundled original memon charts. Every chart there must load and score 1,000,000 with autoplay (`tests/unit/test_autoplay.gd`).
+- Layout check: `xvfb-run -a $GODOT --rendering-driver opengl3 --resolution 800x1280 -s tools/screenshot_play.gd -- <out_dir> tablet` (repeat at 1920x1080).
 - Timing must follow the audio clock, not frame time. Keep judgement code independent of rendering.
 
 ## Working rules

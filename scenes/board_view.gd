@@ -70,7 +70,8 @@ func _draw() -> void:
 		draw_rect(rect, PRESSED if _held[i] else IDLE)
 		draw_rect(rect.grow(-rect.size.x * 0.06), TARGET, false, 2.0)
 		if i < key_labels.size():
-			draw_string(font, rect.position + Vector2(8, 8 + label_size), key_labels[i],
+			var inset := rect.size.x * 0.06 + 6.0
+			draw_string(font, rect.position + Vector2(inset, inset + label_size), key_labels[i],
 				HORIZONTAL_ALIGNMENT_LEFT, -1, label_size, KEY_LABEL)
 	if judge != null:
 		_draw_markers()
