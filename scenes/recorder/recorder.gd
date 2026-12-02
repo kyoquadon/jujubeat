@@ -19,6 +19,9 @@ const DIFFS: Array[String] = ["BSC", "ADV", "EXT"]
 const MIN_HOLD_BEATS := 0.5   # shorter key presses record as taps
 const DEFAULT_LENGTH := 120.0 # seconds of click track when no song is loaded
 
+## Set by the start menu to open the recorder with a song already loaded.
+static var pending_audio := ""
+
 var draft := ChartDraft.new()
 var clock: RecorderClock
 var recording := false
@@ -71,6 +74,13 @@ func _ready() -> void:
 	_sync_fields_from_draft()
 	_rebuild_click()
 	_set_message("Open a song (mp3, ogg or wav), or record against the click. Space plays, Ctrl+R arms recording.")
+	var songs := ProjectSettings.globalize_path(SongLibrary.songs_dir())
+	open_audio_dialog.current_dir = songs
+	open_chart_dialog.current_dir = songs
+	if pending_audio != "":
+		var a := pending_audio
+		pending_audio = ""
+		load_audio(a)
 
 
 # ---- Frame update ----------------------------------------------------------

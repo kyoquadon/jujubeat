@@ -1,8 +1,8 @@
 extends Control
-## Main scene: pick a chart to play, set the audio offset, or open the touch
-## test (which also holds the keyboard remapping).
-
-const CHART_DIRS: Array[String] = ["res://charts", "res://import"]
+## Main scene: pick a chart to play, chart a new song, set the audio offset,
+## or open the touch test (which also holds the keyboard remapping).
+## Songs and charts come from SongLibrary (bundled charts plus the private
+## songs folder next to the exe).
 const TOUCH_TEST := "res://scenes/touch_test.tscn"
 const RECORDER := "res://scenes/recorder/recorder.tscn"
 const OFFSET_STEP := 5
@@ -24,29 +24,25 @@ func _ready() -> void:
 	%OffsetUp.pressed.connect(_change_offset.bind(OFFSET_STEP))
 	%TouchTestButton.pressed.connect(func(): get_tree().change_scene_to_file(TOUCH_TEST))
 	%RecorderButton.pressed.connect(func(): get_tree().change_scene_to_file(RECORDER))
+	%SongsFolderButton.pressed.connect(_open_songs_folder)
+	%Hint.text = "Pick a chart. Your songs folder: %s" % ProjectSettings.globalize_path(SongLibrary.songs_dir())
 	_refresh_offset()
 	_fill_charts()
 
 
-## Every .memon file in the bundled charts folder, then the private import/
-## folder (ignored by git, see CLAUDE.md content rules).
+## Every .memon file the song library finds (bundled charts first).
 static func chart_files() -> PackedStringArray:
-	var out := PackedStringArray()
-	for dir in CHART_DIRS:
-		if not DirAccess.dir_exists_absolute(dir):
-			continue
-		var files := Array(DirAccess.get_files_at(dir))
-		files.sort()
-		for f in files:
-			if f.ends_with(".memon"):
-				out.append(dir.path_join(f))
-	return out
+	var lib := SongLibrary.new()
+	lib.scan()
+	return lib.charts
 
 
 func _fill_charts() -> void:
 	for c in chart_list.get_children():
 		c.queue_free()
-	for path in chart_files():
+	var lib := SongLibrary.new()
+	lib.scan()
+	for path in lib.charts:
 		var loader := MemonLoader.new()
 		var song := loader.load_path(path)
 		if song == null:
@@ -64,6 +60,24 @@ func _fill_charts() -> void:
 			b.pressed.connect(_play.bind(path, diff))
 			_style(b)
 			chart_list.add_child(b)
+	for audio in lib.uncharted:
+		var b := Button.new()
+		b.text = "Chart this song:  %s" % audio.get_file().get_basename()
+		b.modulate = Color(0.75, 0.9, 1.0)
+		b.pressed.connect(_chart_song.bind(audio))
+		_style(b)
+		chart_list.add_child(b)
+
+
+func _chart_song(audio_path: String) -> void:
+	ChartRecorder.pending_audio = audio_path
+	get_tree().change_scene_to_file(RECORDER)
+
+
+func _open_songs_folder() -> void:
+	var dir := ProjectSettings.globalize_path(SongLibrary.songs_dir())
+	DirAccess.make_dir_recursive_absolute(dir)
+	OS.shell_open(dir)
 
 
 func _style(b: Button) -> void:

@@ -1,0 +1,78 @@
+class_name SongLibrary
+extends RefCounted
+## Finds charts and songs on disk.
+##
+## Folders searched, in order:
+##   res://charts           bundled original charts (in every build)
+##   res://import           private songs while running from the Godot editor
+##   <exe folder>/songs     private songs next to jujubeat.exe on PC builds
+## Sub-folders are searched too (a few levels deep), so songs can be grouped
+## in packs: songs/<pack>/<song>/song.mp3 + song.memon.
+## Private songs are never bundled into a build (see CLAUDE.md content rules).
+
+const AUDIO_EXTS: Array[String] = ["mp3", "ogg", "wav"]
+const MAX_DEPTH := 3
+
+var charts := PackedStringArray()      ## .memon paths
+var uncharted := PackedStringArray()   ## audio files no chart points at
+
+
+## The folder players drop their songs into for this build.
+static func songs_dir() -> String:
+	if OS.has_feature("editor"):
+		return "res://import"
+	if OS.has_feature("android") or OS.has_feature("ios"):
+		return "user://songs"
+	return OS.get_executable_path().get_base_dir().path_join("songs")
+
+
+static func search_dirs() -> PackedStringArray:
+	var out := PackedStringArray(["res://charts"])
+	var mine := songs_dir()
+	if not out.has(mine):
+		out.append(mine)
+	return out
+
+
+## Scans the search folders (or `dirs` when given, for tests).
+func scan(dirs: PackedStringArray = PackedStringArray()) -> void:
+	charts.clear()
+	uncharted.clear()
+	if dirs.is_empty():
+		dirs = search_dirs()
+	var audio := PackedStringArray()
+	for d in dirs:
+		_walk(d, 0, audio)
+	# An audio file is charted when some chart names it as its audio.
+	var used := {}
+	for c in charts:
+		var song := MemonLoader.new().load_path(c)
+		if song != null and song.audio_path != "":
+			used[_norm(song.audio_path)] = true
+	for a in audio:
+		if not used.has(_norm(a)):
+			uncharted.append(a)
+
+
+func _walk(dir: String, depth: int, audio: PackedStringArray) -> void:
+	if not DirAccess.dir_exists_absolute(dir):
+		return
+	var files := Array(DirAccess.get_files_at(dir))
+	files.sort()
+	for f in files:
+		var ext: String = f.get_extension().to_lower()
+		if ext == "memon":
+			charts.append(dir.path_join(f))
+		elif AUDIO_EXTS.has(ext):
+			audio.append(dir.path_join(f))
+	if depth >= MAX_DEPTH:
+		return
+	var subs := Array(DirAccess.get_directories_at(dir))
+	subs.sort()
+	for s in subs:
+		if not s.begins_with("."):
+			_walk(dir.path_join(s), depth + 1, audio)
+
+
+static func _norm(path: String) -> String:
+	return path.simplify_path().to_lower()

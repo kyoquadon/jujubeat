@@ -147,7 +147,11 @@ jobs:
           $G --headless --import || true
           $G --headless --export-debug "Windows Desktop" build/windows/jujubeat.exe
           $G --headless --export-debug "Linux" build/linux/jujubeat.x86_64
-          ls -la build/windows build/linux
+          for d in build/windows build/linux; do
+            mkdir -p "$d/songs"
+            cp tools/songs_readme.txt "$d/songs/README.txt"
+          done
+          ls -laR build/windows build/linux
 
       - name: Upload Windows build
         uses: actions/upload-artifact@v4
