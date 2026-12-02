@@ -74,3 +74,31 @@ func test_points_format() -> void:
 	assert_eq(PlayScene.format_points(999), "999")
 	assert_eq(PlayScene.format_points(457656), "457,656")
 	assert_eq(PlayScene.format_points(1000000), "1,000,000")
+
+
+func test_countdown_text() -> void:
+	assert_eq(PlayScene.countdown_text(-3.0), "3")
+	assert_eq(PlayScene.countdown_text(-2.5), "3")
+	assert_eq(PlayScene.countdown_text(-1.5), "2")
+	assert_eq(PlayScene.countdown_text(-0.2), "1")
+	assert_eq(PlayScene.countdown_text(0.1), "GO!")
+	assert_eq(PlayScene.countdown_text(1.0), "")
+
+
+func test_countdown_shows_during_lead_in_then_clears() -> void:
+	var clock := FakeClock.new()
+	var play: PlayScene = load("res://scenes/play.tscn").instantiate()
+	play.chart_path = "res://charts/first_steps.memon"
+	play.use_saved_settings = false
+	play.clock_override = clock
+	play.set_process(false)
+	add_child_autofree(play)
+	clock.time = -2.7
+	play.tick(0)
+	assert_eq(play.countdown.text, "3")
+	clock.time = -0.4
+	play.tick(0)
+	assert_eq(play.countdown.text, "1")
+	clock.time = 2.0
+	play.tick(0)
+	assert_eq(play.countdown.text, "")

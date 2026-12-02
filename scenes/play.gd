@@ -47,6 +47,7 @@ var _last_judgement_time := -INF
 @onready var judge_label: Label = %JudgeLabel
 @onready var combo_label: Label = %ComboLabel
 @onready var results: Control = %Results
+@onready var countdown: Label = %Countdown
 
 
 ## Replaces the current scene with a new play scene.
@@ -155,10 +156,39 @@ func tick(now_usec: int) -> void:
 			board.set_held(e.panel, e.down)
 	judge.update(t)
 	board.show_time(t)
+	_update_countdown(_clock.now())
 	if t - _last_judgement_time > 0.6:
 		judge_label.text = " "
 	if not _finished and judge.is_finished() and t >= chart.last_time() + RESULT_DELAY:
 		_show_results()
+
+
+## Big "3, 2, 1, GO!" over the board during the lead-in, on the clock's own
+## time (negative until the song starts at 0). Empty once the song is going.
+static func countdown_text(clock_time: float) -> String:
+	if clock_time < -2.0:
+		return "3"
+	if clock_time < -1.0:
+		return "2"
+	if clock_time < 0.0:
+		return "1"
+	if clock_time < 0.6:
+		return "GO!"
+	return ""
+
+
+func _update_countdown(clock_time: float) -> void:
+	var text := countdown_text(clock_time)
+	countdown.text = text
+	if text == "":
+		return
+	# Each number starts bright and fades over its second.
+	var into := clock_time - floorf(clock_time)
+	if text == "GO!":
+		into = clock_time / 0.6
+	countdown.modulate = Color(1, 1, 1, clampf(1.0 - into * 0.7, 0.0, 1.0))
+	if text == "3" and clock_time < -3.0:
+		countdown.modulate.a = 1.0
 
 
 func _on_panel_pressed(index: int, time_usec: int) -> void:
@@ -251,6 +281,10 @@ func _layout() -> void:
 	side = maxf(side, 64.0)
 	board.size = Vector2(side, side)
 	board.position = Vector2((size.x - side) * 0.5, top + (size.y - top - side) * 0.5)
+	if countdown != null:
+		countdown.position = board.position
+		countdown.size = board.size
+		countdown.add_theme_font_size_override("font_size", int(side * 0.38))
 
 
 ## 1234567 -> "1,234,567"

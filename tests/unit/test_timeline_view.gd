@@ -143,3 +143,46 @@ func test_select_all_and_clear() -> void:
 	assert_eq(view.selected_ids().size(), 2)
 	view.clear_selection()
 	assert_eq(view.selected_ids().size(), 0)
+
+
+func test_drag_playhead_line_seeks_without_adding_notes() -> void:
+	view.playhead_beat = 2.0
+	var from := _pos(2.0, 7)
+	from.x = view.beat_to_x(2.0) + 3.0   # just beside the line, still grabs it
+	_drag(from, _pos(5.0, 7))
+	assert_signal_emitted(view, "seek_started")
+	assert_signal_emitted_with_parameters(view, "seek_requested", [5.0])
+	assert_signal_emitted(view, "seek_finished")
+	assert_eq(draft.notes.size(), 0)
+
+
+func test_note_on_playhead_still_selects_the_note() -> void:
+	var a := draft.add_note(7, 2.0)
+	view.playhead_beat = 2.0
+	_click(_pos(2.0, 7))
+	assert_eq(view.selected_ids(), [a])
+	assert_signal_not_emitted(view, "seek_started")
+
+
+func test_breakdown_changes_where_clicks_snap() -> void:
+	view.grid_div = 3                    # triplets
+	_click(_pos(1.30, 2))
+	assert_almost_eq(draft.notes[0].beat, 1.0 + 1.0 / 3.0, 0.0001)
+
+
+func test_snap_off_places_notes_exactly() -> void:
+	view.snap_enabled = false
+	var x_beat := view.x_to_beat(view.beat_to_x(1.37))
+	_click(_pos(1.37, 2))
+	assert_almost_eq(draft.notes[0].beat, x_beat, 0.01)
+	assert_eq(view.snap_div, 0)
+	view.snap_enabled = true
+	assert_eq(view.snap_div, view.grid_div)
+
+
+func test_snap_div_setter_keeps_old_callers_working() -> void:
+	view.snap_div = 0
+	assert_false(view.snap_enabled)
+	view.snap_div = 8
+	assert_true(view.snap_enabled)
+	assert_eq(view.grid_div, 8)

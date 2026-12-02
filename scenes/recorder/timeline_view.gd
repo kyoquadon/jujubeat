@@ -10,16 +10,20 @@ extends Control
 ##   drag a selected note     move the whole selection, snapped
 ##   right click a note       delete it (or the whole selection it is part of)
 ##   click or drag the ruler  move the playhead
+##   drag the playhead line   move the playhead (grab it anywhere it is not on a note)
 ##   wheel                    scroll; Ctrl+wheel zooms
 
 signal changed
 signal seek_requested(beat: float)
+signal seek_started      ## the player grabbed the playhead or the ruler
+signal seek_finished     ## and let go
 signal selection_changed
 
 const GUTTER := 64.0
 const RULER := 26.0
 const NOTE_W := 10.0
 const DRAG_THRESHOLD := 4.0
+const PLAYHEAD_GRAB := 6.0     ## px either side of the playhead line that grab it
 const ZOOM_MIN := 30.0
 const ZOOM_MAX := 900.0
 
@@ -37,7 +41,24 @@ const MARQUEE := Color(0.4, 0.7, 1.0, 0.18)
 const TEXT := Color(1, 1, 1, 0.55)
 
 var draft: ChartDraft
-var snap_div := 4                 ## grid lines per beat; 0 = no snapping
+## How each beat is broken down: grid lines per beat (4 = sixteenth notes in 4/4).
+var grid_div := 4
+## When off, notes go exactly where you click, drag or press.
+var snap_enabled := true
+## Draws the beat and breakdown lines (bar lines always show).
+var show_grid := true
+## Divisions per beat that snapping uses right now: grid_div, or 0 when
+## snapping is off. Setting it to 0 turns snapping off; above 0 sets the
+## breakdown and turns snapping on.
+var snap_div: int:
+	get:
+		return grid_div if snap_enabled else 0
+	set(value):
+		if value <= 0:
+			snap_enabled = false
+		else:
+			grid_div = value
+			snap_enabled = true
 var px_per_beat := 120.0
 var scroll_beat := -0.5           ## beat at the left edge of the lanes
 var playhead_beat := 0.0
@@ -86,6 +107,10 @@ func y_to_lane(y: float) -> int:
 
 func snap_to_grid(beat: float) -> float:
 	return ChartDraft.snap_beat(beat, snap_div)
+
+
+func near_playhead(x: float) -> bool:
+	return absf(x - beat_to_x(playhead_beat)) <= PLAYHEAD_GRAB and x >= GUTTER
 
 
 func visible_beats() -> float:
@@ -207,11 +232,13 @@ func _on_button(e: InputEventMouseButton) -> void:
 		_press_pos = e.position
 		_press_beat = x_to_beat(e.position.x)
 		_press_lane = y_to_lane(e.position.y)
-		if e.position.y < RULER:
-			_mode = Mode.SEEK
-			seek_requested.emit(maxf(snap_to_grid(_press_beat), 0.0))
-			return
 		var hit := note_at(e.position)
+		if e.position.y < RULER or (hit == -1 and near_playhead(e.position.x)):
+			_mode = Mode.SEEK
+			seek_started.emit()
+			seek_requested.emit(maxf(snap_to_grid(_press_beat), 0.0))
+			accept_event()
+			return
 		if hit != -1:
 			if e.shift_pressed:
 				toggle_selected(hit)
@@ -232,6 +259,9 @@ func _on_button(e: InputEventMouseButton) -> void:
 
 
 func _on_motion(e: InputEventMouseMotion) -> void:
+	if _mode == Mode.NONE:
+		var grab := e.position.y < RULER or (near_playhead(e.position.x) and note_at(e.position) == -1)
+		mouse_default_cursor_shape = Control.CURSOR_HSIZE if grab else Control.CURSOR_ARROW
 	match _mode:
 		Mode.SEEK:
 			seek_requested.emit(maxf(snap_to_grid(x_to_beat(e.position.x)), 0.0))
@@ -266,6 +296,8 @@ func _finish_press(e: InputEventMouseButton) -> void:
 			draft.end_gesture()
 		Mode.MARQUEE:
 			selection_changed.emit()
+		Mode.SEEK:
+			seek_finished.emit()
 	_mode = Mode.NONE
 	queue_redraw()
 
@@ -294,18 +326,24 @@ func _draw() -> void:
 	# Grid lines
 	var first := floorf(scroll_beat)
 	var last := scroll_beat + visible_beats() + 1.0
-	var step := 1.0 / snap_div if snap_div > 0 else 1.0
-	var show_snap := snap_div > 1 and step * px_per_beat >= 7.0
+	var step := 1.0 / maxi(grid_div, 1)
+	var show_sub := show_grid and grid_div > 1 and step * px_per_beat >= 6.0
+	var sub_col := SNAP_LINE if snap_enabled else Color(SNAP_LINE, SNAP_LINE.a * 0.6)
 	var b := first
 	while b <= last:
-		if show_snap and snap_div > 1:
-			for k in range(1, snap_div):
+		if show_sub:
+			for k in range(1, grid_div):
 				var xs := beat_to_x(b + k * step)
-				draw_line(Vector2(xs, RULER), Vector2(xs, size.y), SNAP_LINE)
+				# Half-beat lines a little brighter when the breakdown has them.
+				var half := grid_div % 2 == 0 and k * 2 == grid_div
+				draw_line(Vector2(xs, RULER), Vector2(xs, size.y), Color(sub_col, sub_col.a * 1.8) if half else sub_col)
 		var x := beat_to_x(b)
 		if x >= GUTTER:
 			var is_bar := posmod(int(b), beats_per_bar) == 0
-			draw_line(Vector2(x, RULER), Vector2(x, size.y), BAR_LINE if is_bar else BEAT_LINE, 1.0)
+			if is_bar:
+				draw_line(Vector2(x, RULER), Vector2(x, size.y), BAR_LINE, 1.0)
+			elif show_grid:
+				draw_line(Vector2(x, RULER), Vector2(x, size.y), BEAT_LINE, 1.0)
 		b += 1.0
 
 	# Notes
@@ -341,7 +379,7 @@ func _draw() -> void:
 		var bx := beat_to_x(bar)
 		if bx >= GUTTER:
 			draw_line(Vector2(bx, RULER - 8), Vector2(bx, RULER), BAR_LINE, 1.0)
-			draw_string(font, Vector2(bx + 4, RULER - 8), "Bar %d" % (int(bar) / beats_per_bar + 1),
+			draw_string(font, Vector2(bx + 11, RULER - 8), "Bar %d" % (int(bar) / beats_per_bar + 1),
 				HORIZONTAL_ALIGNMENT_LEFT, -1, 12, TEXT)
 		bar += beats_per_bar
 	draw_string(font, Vector2(6, RULER - 8), "Panel", HORIZONTAL_ALIGNMENT_LEFT, GUTTER - 8, 12, TEXT)
@@ -357,4 +395,9 @@ func _draw() -> void:
 
 	var px := beat_to_x(playhead_beat)
 	if px >= GUTTER:
-		draw_line(Vector2(px, 0), Vector2(px, size.y), PLAYHEAD, 2.0)
+		draw_line(Vector2(px, 0), Vector2(px, size.y), PLAYHEAD, 3.0 if _mode == Mode.SEEK else 2.0)
+		# Handle on the ruler to show the playhead can be dragged.
+		var h := RULER - 4.0
+		draw_colored_polygon(PackedVector2Array([
+			Vector2(px - 8, 2), Vector2(px + 8, 2), Vector2(px + 8, h - 6), Vector2(px, h), Vector2(px - 8, h - 6)]),
+			PLAYHEAD)

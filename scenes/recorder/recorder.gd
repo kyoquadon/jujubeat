@@ -11,9 +11,11 @@ extends Control
 ##   [ / ]       shorten / lengthen hold     T  change hold tail cell
 ##   Ctrl+A select all   Esc clear selection   Ctrl+C / Ctrl+V copy, paste at playhead
 ##   Ctrl+Z undo   Ctrl+Y redo   Ctrl+Q quantize   Ctrl+S save
+##   G snap on/off   B show/hide beat lines
 
 const START_MENU := "res://scenes/start_menu.tscn"
-const SNAPS: Array[int] = [1, 2, 3, 4, 6, 8, 12, 16, 0]
+## Beat breakdowns: grid lines per beat. 3, 6, 12 and 24 are for triplets.
+const BREAKDOWNS: Array[int] = [1, 2, 3, 4, 6, 8, 12, 16, 24, 32]
 const SPEEDS: Array[float] = [1.0, 0.75, 0.5]
 const DIFFS: Array[String] = ["BSC", "ADV", "EXT"]
 const MIN_HOLD_BEATS := 0.5   # shorter key presses record as taps
@@ -39,8 +41,11 @@ var status: Label
 
 var play_button: Button
 var record_button: Button
+var click_button: Button
 var speed_option: OptionButton
-var snap_option: OptionButton
+var snap_option: OptionButton    ## beat breakdown
+var snap_button: Button
+var grid_button: Button
 var diff_option: OptionButton
 var title_edit: LineEdit
 var artist_edit: LineEdit
@@ -49,7 +54,6 @@ var bpm_spin: SpinBox
 var offset_spin: SpinBox
 var latency_spin: SpinBox
 var holds_check: CheckBox
-var click_check: CheckBox
 
 var open_audio_dialog: FileDialog
 var open_chart_dialog: FileDialog
@@ -62,6 +66,9 @@ var _click_dirty := true
 var _click_timer := 0.0
 var _leave_armed := false
 var _message := ""
+var _scrub_resume := false
+var _shown_playing := false
+var _icons := {}
 
 
 func _ready() -> void:
@@ -103,7 +110,10 @@ func _process(delta: float) -> void:
 		board.time = t
 	else:
 		board.time = timing.beat_to_seconds(timeline.playhead_beat)
-	play_button.text = "Pause" if clock.playing else "Play"
+	if clock.playing != _shown_playing:
+		_shown_playing = clock.playing
+		play_button.icon = _icon("pause" if clock.playing else "play")
+		play_button.tooltip_text = "Pause (Space)" if clock.playing else "Play from the playhead (Space)"
 	timeline.queue_redraw()
 	board.queue_redraw()
 	_refresh_status()
@@ -156,9 +166,55 @@ func _on_panel_released(panel: int, _usec: int) -> void:
 
 func set_recording(on: bool) -> void:
 	recording = on
-	record_button.button_pressed = on
-	record_button.text = "Recording" if on else "Record"
-	record_button.modulate = Color(1, 0.45, 0.45) if on else Color.WHITE
+	record_button.set_pressed_no_signal(on)
+	record_button.text = "REC" if on else ""
+	record_button.modulate = Color(1, 0.35, 0.35) if on else Color.WHITE
+
+
+func set_breakdown(divisions: int) -> void:
+	timeline.grid_div = maxi(divisions, 1)
+	snap_option.select(BREAKDOWNS.find(timeline.grid_div))
+	timeline.queue_redraw()
+
+
+func set_snap(on: bool) -> void:
+	timeline.snap_enabled = on
+	snap_button.set_pressed_no_signal(on)
+	snap_button.modulate = Color.WHITE if on else Color(1, 1, 1, 0.45)
+	_set_message("Snapping %s." % ("on: notes land on the grid" if on else "off: notes go exactly where you put them"))
+
+
+func set_show_grid(on: bool) -> void:
+	timeline.show_grid = on
+	grid_button.set_pressed_no_signal(on)
+	grid_button.modulate = Color.WHITE if on else Color(1, 1, 1, 0.45)
+	timeline.queue_redraw()
+
+
+## Jumps to the very start of the song and plays.
+func play_from_start() -> void:
+	go_to_start()
+	if not clock.playing:
+		toggle_play()
+
+
+## Moves the playhead to the start of the audio (which may be before beat 0).
+func go_to_start() -> void:
+	_seek_beat(minf(draft.timing().seconds_to_beat(0.0), 0.0))
+
+
+## Dragging the playhead while playing pauses, then plays on from where it was let go.
+func _on_seek_started() -> void:
+	_scrub_resume = clock.playing
+	if clock.playing:
+		clock.pause()
+		_pressed.clear()
+
+
+func _on_seek_finished() -> void:
+	if _scrub_resume:
+		_scrub_resume = false
+		toggle_play()
 
 
 func toggle_play() -> void:
@@ -178,7 +234,7 @@ func _unhandled_input(event: InputEvent) -> void:
 	if not k.ctrl_pressed and (input.key_map.panel_for(k.physical_keycode) != -1
 			or input.key_map.panel_for(code) != -1):
 		return   # it is a panel key
-	var step := 1.0 / timeline.snap_div if timeline.snap_div > 0 else 0.25
+	var step := 1.0 / timeline.grid_div
 	var sel := timeline.selected_ids()
 	var handled := true
 	if k.ctrl_pressed:
@@ -199,7 +255,7 @@ func _unhandled_input(event: InputEvent) -> void:
 	else:
 		match code:
 			KEY_SPACE: toggle_play()
-			KEY_HOME: _seek_beat(0.0)
+			KEY_HOME: go_to_start()
 			KEY_ESCAPE: timeline.clear_selection()
 			KEY_DELETE, KEY_BACKSPACE:
 				draft.remove_ids(sel)
@@ -220,6 +276,8 @@ func _unhandled_input(event: InputEvent) -> void:
 			KEY_T:
 				draft.cycle_tail(sel)
 				_mark_dirty()
+			KEY_G: set_snap(not timeline.snap_enabled)
+			KEY_B: set_show_grid(not timeline.show_grid)
 			_: handled = false
 	if handled:
 		get_viewport().set_input_as_handled()
@@ -236,13 +294,10 @@ func _redo() -> void:
 
 
 func _quantize() -> void:
-	if timeline.snap_div <= 0:
-		_set_message("Pick a snap value first, then quantize.")
-		return
 	var sel := timeline.selected_ids()
-	draft.quantize(sel, timeline.snap_div)
+	draft.quantize(sel, timeline.grid_div)
 	_mark_dirty()
-	_set_message("Quantized %s to 1/%d beat." % ["the selection" if not sel.is_empty() else "all notes", timeline.snap_div])
+	_set_message("Snapped %s to the 1/%d beat grid." % ["the selection" if not sel.is_empty() else "all notes", timeline.grid_div])
 
 
 func _copy() -> void:
@@ -430,7 +485,7 @@ func _rebuild_click() -> void:
 	if was:
 		clock.pause()
 	click.stream = Metronome.build(draft.timing(), length)
-	click.volume_db = 0.0 if click_check.button_pressed else -80.0
+	click.volume_db = 0.0 if click_button.button_pressed else -80.0
 	if was:
 		clock.seek(t)
 		clock.play()
@@ -461,8 +516,9 @@ func _refresh_status() -> void:
 	var bar := int(floor(beat / 4.0)) + 1
 	var sel := timeline.selected_ids().size()
 	var state := "Recording" if recording and clock.playing else ("Playing" if clock.playing else "Paused")
-	status.text = "%s   %d:%05.2f   bar %d beat %.2f   %d notes   %d selected   %s\n%s" % [
-		state, int(t) / 60, fmod(maxf(t, 0.0), 60.0), bar, fposmod(beat, 4.0) + 1.0,
+	var grid := "grid 1/%d, snap %s" % [timeline.grid_div, "on" if timeline.snap_enabled else "off"]
+	status.text = "%s   %d:%05.2f   bar %d beat %.2f   %s   %d notes   %d selected   %s\n%s" % [
+		state, int(t) / 60, fmod(maxf(t, 0.0), 60.0), bar, fposmod(beat, 4.0) + 1.0, grid,
 		draft.notes.size(), sel, "unsaved" if dirty else "saved", _message]
 
 
@@ -485,14 +541,21 @@ func _build_ui() -> void:
 	col.add_theme_constant_override("separation", 8)
 	margin.add_child(col)
 
-	# Row 1: files and song info
+	# Row 1: files, edit and song info
 	var row1 := _flow(col)
-	_button(row1, "Menu", _to_menu)
-	_button(row1, "Open song", func(): open_audio_dialog.popup_centered_ratio(0.7))
-	_button(row1, "Open chart", func(): open_chart_dialog.popup_centered_ratio(0.7))
-	_button(row1, "Save", save)
-	_button(row1, "Save as", _ask_save_path)
-	_button(row1, "Play test", _play_test)
+	_icon_button(row1, "menu", "Back to the menu", _to_menu)
+	_icon_button(row1, "open_song", "Open a song (mp3, ogg or wav)", func(): open_audio_dialog.popup_centered_ratio(0.7))
+	_icon_button(row1, "open_chart", "Open a chart (.memon)", func(): open_chart_dialog.popup_centered_ratio(0.7))
+	_icon_button(row1, "save", "Save (Ctrl+S)", save)
+	_icon_button(row1, "save_as", "Save as a new file", _ask_save_path)
+	_icon_button(row1, "play_test", "Play test: save and play this chart", _play_test)
+	_sep(row1)
+	_icon_button(row1, "undo", "Undo (Ctrl+Z)", _undo)
+	_icon_button(row1, "redo", "Redo (Ctrl+Y)", _redo)
+	_icon_button(row1, "quantize", "Quantize: move notes onto the grid, the selection or all if nothing is selected (Ctrl+Q)", _quantize)
+	_icon_button(row1, "zoom_out", "Zoom out (Ctrl+wheel)", func(): timeline.zoom_by(1.0 / 1.4, timeline.size.x * 0.5))
+	_icon_button(row1, "zoom_in", "Zoom in (Ctrl+wheel)", func(): timeline.zoom_by(1.4, timeline.size.x * 0.5))
+	_sep(row1)
 	title_edit = _line(row1, "Title", 180, func(t): draft.title = t; _mark_dirty())
 	artist_edit = _line(row1, "Artist", 140, func(t): draft.artist = t; _mark_dirty())
 	diff_option = OptionButton.new()
@@ -500,6 +563,7 @@ func _build_ui() -> void:
 		diff_option.add_item(d)
 	diff_option.select(2)
 	diff_option.focus_mode = Control.FOCUS_NONE
+	diff_option.tooltip_text = "Difficulty this chart saves as"
 	diff_option.item_selected.connect(func(i):
 		draft.difficulty = DIFFS[i]
 		if draft.other_charts.has(DIFFS[i]):
@@ -510,30 +574,41 @@ func _build_ui() -> void:
 
 	# Row 2: transport and timing
 	var row2 := _flow(col)
-	play_button = _button(row2, "Play", toggle_play)
-	record_button = _button(row2, "Record", func(): set_recording(not recording))
+	_icon_button(row2, "play_from_start", "Play from the start", play_from_start)
+	play_button = _icon_button(row2, "play", "Play from the playhead (Space)", toggle_play)
+	record_button = _icon_button(row2, "record", "Record on/off (Ctrl+R). Then press the panel keys while it plays.",
+		func(): set_recording(not recording))
 	record_button.toggle_mode = true
+	_sep(row2)
 	speed_option = _option(row2, "Speed", ["100%", "75%", "50%"], func(i): clock.set_speed(SPEEDS[i]))
-	var snap_names: Array[String] = []
-	for s in SNAPS:
-		snap_names.append("Off" if s == 0 else ("1 beat" if s == 1 else "1/%d beat" % s))
-	snap_option = _option(row2, "Snap", snap_names, func(i):
-		timeline.snap_div = SNAPS[i]
-		timeline.queue_redraw())
-	snap_option.select(SNAPS.find(4))
+	var names: Array[String] = []
+	for d in BREAKDOWNS:
+		names.append("1 beat" if d == 1 else "1/%d beat" % d)
+	snap_option = _option(row2, "Grid", names, func(i): set_breakdown(BREAKDOWNS[i]))
+	snap_option.tooltip_text = "How each beat is broken down for snapping. 1/3, 1/6, 1/12 and 1/24 are triplets."
+	snap_option.select(BREAKDOWNS.find(4))
+	snap_button = _icon_button(row2, "snap", "Snap to grid on/off (G)", func(): set_snap(snap_button.button_pressed))
+	snap_button.toggle_mode = true
+	snap_button.set_pressed_no_signal(true)
+	grid_button = _icon_button(row2, "show_grid", "Show or hide the beat lines (B)", func(): set_show_grid(grid_button.button_pressed))
+	grid_button.toggle_mode = true
+	grid_button.set_pressed_no_signal(true)
 	bpm_spin = _spin(row2, "BPM", 20, 400, 0.01, func(v):
 		draft.set_bpm(v)
 		_queue_click()
 		_mark_dirty())
-	_button(row2, "Tap BPM", _tap_bpm)
+	_icon_button(row2, "tap", "Tap BPM: click along to the beat", _tap_bpm)
 	offset_spin = _spin(row2, "Offset s", -10, 30, 0.001, func(v):
 		draft.offset = v
 		_queue_click()
 		_mark_dirty())
 	latency_spin = _spin(row2, "Key delay ms", -200, 300, 1, func(_v): pass)
-	holds_check = _check(row2, "Record holds", true, func(_on): pass)
-	click_check = _check(row2, "Click", true, func(on): click.volume_db = 0.0 if on else -80.0)
-	_button(row2, "Quantize", _quantize)
+	click_button = _icon_button(row2, "click", "Metronome click on/off", func():
+		click.volume_db = 0.0 if click_button.button_pressed else -80.0)
+	click_button.toggle_mode = true
+	click_button.button_pressed = true
+	holds_check = _check(row2, "Holds", true, func(_on): pass)
+	holds_check.tooltip_text = "Record a hold when a key is held for half a beat or more"
 
 	# Body: board and timeline (stacked on tall screens)
 	body = BoxContainer.new()
@@ -548,6 +623,8 @@ func _build_ui() -> void:
 	timeline.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	timeline.custom_minimum_size = Vector2(300, 260)
 	timeline.seek_requested.connect(_seek_beat)
+	timeline.seek_started.connect(_on_seek_started)
+	timeline.seek_finished.connect(_on_seek_finished)
 	timeline.changed.connect(_mark_dirty)
 	body.add_child(timeline)
 
@@ -557,8 +634,9 @@ func _build_ui() -> void:
 	var help := Label.new()
 	help.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	help.modulate = Color(1, 1, 1, 0.55)
-	help.text = "Click empty space to add, Shift+click or drag a box to select several, drag to move, right click to delete. " \
-		+ "Arrows nudge, [ ] hold length, T hold tail, Ctrl+C/V copy and paste, Ctrl+Z undo, Ctrl+Q quantize."
+	help.text = "Drag the red playhead (or the ruler) to jump; Play continues from there. " \
+		+ "Click empty space to add, Shift+click or drag a box to select several, drag to move, right click to delete. " \
+		+ "Arrows nudge, [ ] hold length, T hold tail, Ctrl+C/V copy and paste, Ctrl+Z undo, Ctrl+Q quantize, G snap on/off, B beat lines."
 	col.add_child(help)
 
 	input = PanelInput.new()
@@ -601,6 +679,28 @@ func _button(parent: Control, text: String, cb: Callable) -> Button:
 	b.pressed.connect(cb)
 	parent.add_child(b)
 	return b
+
+
+func _icon(name: String) -> Texture2D:
+	if not _icons.has(name):
+		_icons[name] = load("res://assets/icons/%s.svg" % name)
+	return _icons[name]
+
+
+## Square button with a Tabler icon (MIT, assets/icons) and a tooltip.
+func _icon_button(parent: Control, icon_name: String, tip: String, cb: Callable) -> Button:
+	var b := _button(parent, "", cb)
+	b.icon = _icon(icon_name)
+	b.tooltip_text = tip
+	b.custom_minimum_size = Vector2(40, 36)
+	b.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	return b
+
+
+func _sep(parent: Control) -> void:
+	var v := VSeparator.new()
+	v.custom_minimum_size.x = 8
+	parent.add_child(v)
 
 
 func _labelled(parent: Control, text: String) -> HBoxContainer:
