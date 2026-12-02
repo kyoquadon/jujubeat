@@ -116,6 +116,7 @@ ASSUMPTION (design for our engine, mark as unverified in code):
 - The player must keep the panel pressed until the tail time. Release within the GOOD window of the tail (or later) keeps the head's judgement. Release earlier than that downgrades the hold to POOR (or MISS if it was released before the head's GOOD window ended).
 - A hold contributes one note to N and one judgement to the bonus meter, decided when it resolves. This keeps the 900,000 and bonus formulas unchanged.
 - Alternative from S17 (fan simulator, unverified against the arcade): a hold counts as TWO events in the shutter denominator (head plus tail), and the tail is graded by the share of the hold that was held: 100% keeps the grade, about 81 to 99% and about 51 to 80% give lower grades. Pick one approach in Step 2 and mark it ASSUMPTION.
+- Step 2 decision (2 Dec 2026): the engine uses the first approach above (one note in N, one judgement, release rule as written), not the S17 two-event variant. Still ASSUMPTION; see `src/core/judge.gd`.
 - Chart authors in memo format indicate holds with an arrow (see section 6), so the file format supports this without extra rules.
 - Hold visuals: show the marker animation held on its last "pressed" frame between head and tail with a tail indicator. Art is ours.
 
@@ -140,6 +141,7 @@ All details here were read directly from the open-source parser code in the jube
 - `notes` array of objects: `n` = panel 0 to 15, `t` = time in beats, `l` = hold length in beats (optional), `p` = hold tail direction code 0 to 5 (0 to 2 horizontal tails, 3 to 5 vertical) (S13)
 - timing object: `offset` in seconds, `resolution` ticks per beat (default 240), `bpms` list of beat plus BPM, default 120 BPM (S13)
 - difficulties are named keys with BSC, ADV, EXT by convention (S13)
+- ASSUMPTION in our loader: a chart's own `timing` object overrides the song-level one key by key (offset, resolution and bpms each fall back separately). The docs page we read refers to a "Multiple Timing Objects" section for this rule, which we have not checked
 
 **Open-source tools and licences:**
 

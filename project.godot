@@ -7,7 +7,8 @@ config_version=5
 
 config/name="jujubeat"
 config/description="A 4x4 panel rhythm game for tablets, later for a physical controller."
-run/main_scene="res://scenes/touch_test.tscn"
+run/main_scene="res://scenes/start_menu.tscn"
+config/quit_on_go_back=false
 config/features=PackedStringArray("4.7", "Mobile")
 
 [display]
@@ -15,7 +16,7 @@ config/features=PackedStringArray("4.7", "Mobile")
 window/size/viewport_width=1024
 window/size/viewport_height=1024
 window/stretch/mode="canvas_items"
-window/stretch/aspect="keep"
+window/stretch/aspect="expand"
 window/handheld/orientation=1
 
 [input_devices]

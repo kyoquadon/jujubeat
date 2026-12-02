@@ -6,10 +6,20 @@
 | GUT 9.7.1 (bitwes/Gut) | Unit tests, fetched by `tools/fetch_gut.sh` | MIT | No |
 | "Orbit" marker (`assets/markers/orbit/`) | Note marker sprite sheets, drawn by `tools/markers/make_orbit.py` | Original, project-owned | Yes |
 
+## Bundled content
+
+| Item | Use | Licence | Bundled in app? |
+|---|---|---|---|
+| `charts/first_steps.memon` (BSC, ADV) | Original test chart, written by the jujubeat team (Joy Stick, 2 Dec 2026). Simple patterns, chords, holds | Original, owned by the project | Yes |
+| `charts/tempo_shift.memon` (ADV, EXT) | Original test chart, written by the jujubeat team (Joy Stick, 2 Dec 2026). BPM change 100 to 150, chords, holds, triplets | Original, owned by the project | Yes |
+| Metronome click track | Generated at runtime by `src/audio/metronome.gd` (sine clicks) for charts with no audio file. No audio file is stored | Original code, owned by the project | Yes (code only) |
+| Placeholder markers and board | Drawn in code by `scenes/board_view.gd` (plain squares and lines), no textures | Original code, owned by the project | Yes (code only) |
+
 ## Reference code (read, not bundled)
 
 | Item | Use | Licence |
 |---|---|---|
-| jujube (Stepland/jujube) | Reference for scoring, timing windows and memon loading. If code is ported, keep the MIT notice in the ported file | MIT |
+| jujube (Stepland/jujube) | Reference for scoring, timing windows and memon loading. If code is ported, keep the MIT notice in the ported file. Step 2 ported no code; only its window table is offered as `Judge.WINDOWS_JUJUBE` | MIT |
+| memon spec docs (memon-spec.readthedocs.io) | Read to write our own loader clean-room (`src/core/memon_loader.gd`). No schema or test files copied | Not verified |
 
 Add a row before bundling any song, chart, font, image or sound.

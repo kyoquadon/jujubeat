@@ -5,8 +5,8 @@ Mechanics can match jubeat exactly. The look is original, the app has its own na
 
 ## Phases
 0. **Setup** (done 2 Dec 2026). Repo, Godot 4.7 project, CLAUDE.md, GUT tests, CI that tests and builds a debug APK. Multi-touch smoke test scene.
-1. **Spec the feel.** Sourced mechanics spec in `docs/spec.md`.
-2. **Core engine.** Chart parser, audio-clock timing, judgement, scoring. Test-first. Autoplay bot must score perfectly on every chart as the regression test.
+1. **Spec the feel** (done 2 Dec 2026). Sourced mechanics spec in `docs/spec.md`.
+2. **Core engine** (in review, 2 Dec 2026). Chart parser, audio-clock timing, judgement, scoring. Test-first. Autoplay bot must score perfectly on every chart as the regression test. Includes a minimal play scene with placeholder markers and a start menu.
 3. **Tablet play loop.** Grid, original marker animations, song select, results, audio and visual offset calibration.
 4. **Content pipeline.** Private import folder, beat-detection chart drafting for original or licensed songs, simple chart editor.
 5. **Test and tune.** Slow-motion video latency measurement, device matrix, playtests. Release order: testing, compliance, polish, final check.
