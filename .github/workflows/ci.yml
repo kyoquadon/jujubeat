@@ -161,7 +161,7 @@ jobs:
           for d in build/windows build/linux; do
             mkdir -p "$d/songs" "$d/stem-splitter"
             cp tools/songs_readme.txt "$d/songs/README.txt"
-            cp tools/stems/split_stems.py tools/stems/README.txt "$d/stem-splitter/"
+            cp tools/stems/split_stems.py tools/stems/auto_chart.py tools/stems/README.txt "$d/stem-splitter/"
           done
           cp tools/stems/split_stems.bat build/windows/stem-splitter/
           ls -laR build/windows build/linux

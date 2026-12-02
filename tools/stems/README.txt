@@ -18,3 +18,9 @@ split the song again (or run: split_stems.bat --force "<song file>").
 Separation uses Demucs (facebookresearch/demucs, MIT licensed code). The
 licence of its trained models is unclear and may be research use only, so the
 stems are for charting your own copy of a song. Do not share or ship them.
+
+Draft a practice chart (optional): after splitting, auto_chart.py places
+notes on the drum hits of a song so you have something to play and edit:
+   .venv\Scripts\python.exe auto_chart.py "..\songs\My Song.mp3" --bpm 173
+It writes "My Song.memon" next to the song (use the song's real BPM). The
+chart is generated from the audio, so edit it in the recorder to make it good.
