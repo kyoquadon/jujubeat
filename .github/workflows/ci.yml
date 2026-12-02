@@ -111,3 +111,54 @@ jobs:
           name: jujubeat-android-debug
           path: build/android/jujubeat-debug.apk
           if-no-files-found: error
+
+  desktop:
+    name: Windows and Linux builds
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Cache Godot and desktop templates
+        id: cache-desktop
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/godot
+            ~/.local/share/godot/export_templates
+          key: godot-desktop-${{ env.GODOT_VERSION }}
+
+      - name: Download Godot and desktop templates
+        if: steps.cache-desktop.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p ~/godot && cd ~/godot
+          curl -sSL -o g.zip "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable/Godot_v${GODOT_VERSION}-stable_linux.x86_64.zip"
+          unzip -q g.zip && rm g.zip
+          curl -sSL -o t.tpz "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable/Godot_v${GODOT_VERSION}-stable_export_templates.tpz"
+          TDIR=~/.local/share/godot/export_templates/${GODOT_VERSION}.stable
+          mkdir -p "$TDIR"
+          unzip -q -j t.tpz 'templates/windows_*x86_64*' 'templates/linux_*x86_64' 'templates/version.txt' -d "$TDIR"
+          rm t.tpz
+
+      - name: Export
+        run: |
+          G=~/godot/Godot_v${GODOT_VERSION}-stable_linux.x86_64
+          mkdir -p build/windows build/linux
+          $G --headless --import || true
+          $G --headless --export-debug "Windows Desktop" build/windows/jujubeat.exe
+          $G --headless --export-debug "Linux" build/linux/jujubeat.x86_64
+          ls -la build/windows build/linux
+
+      - name: Upload Windows build
+        uses: actions/upload-artifact@v4
+        with:
+          name: jujubeat-windows
+          path: build/windows/
+          if-no-files-found: error
+
+      - name: Upload Linux build
+        uses: actions/upload-artifact@v4
+        with:
+          name: jujubeat-linux
+          path: build/linux/
+          if-no-files-found: error

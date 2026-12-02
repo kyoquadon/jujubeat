@@ -22,7 +22,7 @@ grow_vertical = 2
 mouse_filter = 2
 color = Color(0.03, 0.03, 0.05, 1)
 
-[node name="Status" type="Label" parent="."]
+[node name="Header" type="VBoxContainer" parent="."]
 unique_name_in_owner = true
 layout_mode = 1
 anchors_preset = 10
@@ -30,12 +30,32 @@ anchor_right = 1.0
 offset_left = 16.0
 offset_top = 16.0
 offset_right = -16.0
-offset_bottom = 80.0
 grow_horizontal = 2
+theme_override_constants/separation = 12
+
+[node name="Status" type="Label" parent="Header"]
+unique_name_in_owner = true
+layout_mode = 2
 autowrap_mode = 3
 horizontal_alignment = 1
-vertical_alignment = 1
 text = "Press the panels"
+
+[node name="Buttons" type="HBoxContainer" parent="Header"]
+layout_mode = 2
+alignment = 1
+theme_override_constants/separation = 12
+
+[node name="RemapButton" type="Button" parent="Header/Buttons"]
+unique_name_in_owner = true
+layout_mode = 2
+focus_mode = 0
+text = "Remap keys"
+
+[node name="ResetButton" type="Button" parent="Header/Buttons"]
+unique_name_in_owner = true
+layout_mode = 2
+focus_mode = 0
+text = "Reset keys"
 
 [node name="Board" type="Control" parent="."]
 unique_name_in_owner = true
@@ -46,3 +66,4 @@ mouse_filter = 2
 unique_name_in_owner = true
 script = ExtResource("2")
 board = NodePath("../Board")
+use_saved_keys = true

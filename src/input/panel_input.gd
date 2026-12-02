@@ -10,14 +10,20 @@ signal panel_released(index: int, time_usec: int)
 ## The on-screen board, used to map touch positions to panels.
 @export var board: Control
 @export var gap: float = 8.0
+## Load the player's saved key map from user:// on start.
+@export var use_saved_keys := false
 
-var keys: Array[int] = PanelGrid.DEFAULT_KEYS.duplicate()
+## When false, keyboard and touch are ignored (used while remapping keys).
+var listening := true
+var key_map := PanelKeyMap.new()
 var _touch_panel := {}            # finger index -> panel index
 var _held := PackedInt32Array()   # per-panel hold count
 
 
 func _ready() -> void:
 	_held.resize(PanelGrid.COUNT)
+	if use_saved_keys:
+		key_map.load_from()
 
 
 func is_held(index: int) -> bool:
@@ -25,15 +31,17 @@ func is_held(index: int) -> bool:
 
 
 func _input(event: InputEvent) -> void:
+	if not listening:
+		return
 	var now := Time.get_ticks_usec()
 	if event is InputEventScreenTouch:
 		_on_touch(event.index, event.position, event.pressed, now)
 	elif event is InputEventScreenDrag:
 		_on_drag(event.index, event.position, now)
 	elif event is InputEventKey and not event.echo:
-		var panel := PanelGrid.panel_for_key(event.physical_keycode, keys)
+		var panel := key_map.panel_for(event.physical_keycode)
 		if panel == -1:
-			panel = PanelGrid.panel_for_key(event.keycode, keys)
+			panel = key_map.panel_for(event.keycode)
 		if panel != -1:
 			_set_panel(panel, event.pressed, now)
 
@@ -66,6 +74,16 @@ func _on_drag(finger: int, pos: Vector2, now: int) -> void:
 	if panel != _touch_panel[finger]:
 		_set_panel(_touch_panel[finger], false, now)
 		_touch_panel.erase(finger)
+
+
+## Lifts every held panel, for example before remapping keys.
+func release_all() -> void:
+	var now := Time.get_ticks_usec()
+	_touch_panel.clear()
+	for i in PanelGrid.COUNT:
+		if _held[i] > 0:
+			_held[i] = 1
+			_set_panel(i, false, now)
 
 
 func _set_panel(panel: int, down: bool, now: int) -> void:
