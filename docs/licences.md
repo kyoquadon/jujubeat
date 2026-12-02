@@ -4,6 +4,7 @@
 |---|---|---|---|
 | Godot Engine 4.7.2 | Engine | MIT | Yes (runtime) |
 | GUT 9.7.1 (bitwes/Gut) | Unit tests, fetched by `tools/fetch_gut.sh` | MIT | No |
+| Tabler Icons 3.55.0 (`assets/icons/`, recoloured white) | Recorder toolbar icons | MIT, notice in `assets/icons/LICENSE-tabler.txt` | Yes |
 
 ## Bundled content
 
