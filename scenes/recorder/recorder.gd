@@ -17,7 +17,7 @@ const START_MENU := "res://scenes/start_menu.tscn"
 ## Beat breakdowns: grid lines per beat. 3, 6, 12 and 24 are for triplets.
 const BREAKDOWNS: Array[int] = [1, 2, 3, 4, 6, 8, 12, 16, 24, 32]
 const SPEEDS: Array[float] = [1.0, 0.75, 0.5]
-const DIFFS: Array[String] = ["BSC", "ADV", "EXT"]
+const DIFFS: Array[String] = ["BSC", "ADV", "HARD", "EXT"]
 const MIN_HOLD_BEATS := 0.5   # shorter key presses record as taps
 const DEFAULT_LENGTH := 120.0 # seconds of click track when no song is loaded
 
@@ -706,7 +706,7 @@ func _build_ui() -> void:
 	diff_option = OptionButton.new()
 	for d in DIFFS:
 		diff_option.add_item(d)
-	diff_option.select(2)
+	diff_option.select(DIFFS.find("EXT"))
 	diff_option.focus_mode = Control.FOCUS_NONE
 	diff_option.tooltip_text = "Difficulty this chart saves as"
 	diff_option.item_selected.connect(func(i):

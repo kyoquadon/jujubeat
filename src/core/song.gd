@@ -2,7 +2,7 @@ class_name Song
 extends RefCounted
 ## A loaded memon file: song metadata plus one Chart per difficulty.
 
-const STANDARD_ORDER: Array[String] = ["BSC", "ADV", "EXT"]
+const STANDARD_ORDER: Array[String] = ["BSC", "ADV", "HARD", "EXT"]
 
 var title := ""
 var artist := ""

@@ -109,7 +109,11 @@ def test_auto_chart_merges_and_backs_up(tmp_path):
     assert ac.main([str(song), "--bpm", "120"]) == 0
     assert ac.main([str(song), "--bpm", "120", "--preset", "hard"]) == 0
     chart = _json.loads((tmp_path / "07. My Song.memon").read_text())
-    assert set(chart["data"]) == {"ADV", "EXT"}
+    assert set(chart["data"]) == {"ADV", "HARD"}
     assert chart["metadata"]["title"] == "My Song"
     assert ac.main([str(song), "--bpm", "120", "--preset", "hard", "--seed", "2"]) == 0
     assert (tmp_path / "07. My Song.memon.bak").exists()
+    assert ac.main([str(song), "--bpm", "120", "--preset", "extreme"]) == 0
+    chart = _json.loads((tmp_path / "07. My Song.memon").read_text())
+    assert set(chart["data"]) == {"ADV", "HARD", "EXT"}
+    assert len(chart["data"]["EXT"]["notes"]) >= len(chart["data"]["HARD"]["notes"])

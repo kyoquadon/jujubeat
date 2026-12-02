@@ -12,8 +12,10 @@ Usage:
         [--division 2] [--density 0.6] [--difficulty ADV] [--level 6]
         [--seed 1] [--out "<song>.memon"]
 
-Presets: normal = eighth notes, 60% of hits, ADV 6.
-         hard   = sixteenth notes, 75% of hits, more chords, EXT 10.
+Presets: normal  = eighth notes, 60% of drum hits, ADV 6.
+         hard    = sixteenth notes, 75% of drum hits, more chords, HARD 9.
+         extreme = sixteenth notes, 95% of drum, melody and bass hits, frequent
+                   chords, EXT 10.
 If the chart file already exists, the new difficulty is added to it (an
 existing chart of the same difficulty is replaced; others are kept).
 
@@ -62,20 +64,38 @@ MIRROR = {p: (p // 4) * 4 + (3 - p % 4) for p in range(16)}
 
 
 PRESETS = {
-    "normal": {"division": 2, "density": 0.6, "accent": 0.9, "difficulty": "ADV", "level": 6},
-    "hard": {"division": 4, "density": 0.75, "accent": 0.8, "difficulty": "EXT", "level": 10},
+    "normal": {"division": 2, "density": 0.6, "accent": 0.9, "difficulty": "ADV", "level": 6,
+               "tracks": ("drums",)},
+    "hard": {"division": 4, "density": 0.75, "accent": 0.8, "difficulty": "HARD", "level": 9,
+             "tracks": ("drums",)},
+    # Extreme also follows the melody and bass, keeps nearly every hit, and
+    # chords far more often.
+    "extreme": {"division": 4, "density": 0.95, "accent": 0.6, "difficulty": "EXT", "level": 10,
+                "tracks": ("drums", "other", "bass")},
 }
 
 
 def draft(analysis: dict, bpm: float, division: int, density: float, seed: int,
-          accent: float = 0.9):
+          accent: float = 0.9, tracks=("drums",)):
     rate = analysis["rate"]
-    tracks = analysis["tracks"]
-    src = tracks.get("drums") or tracks.get("mix")
-    onsets = src["onsets"]
-    env = src["env"]
-    strengths = [strength_at(env, rate, t) for t in onsets]
-    offset = fit_offset(onsets, strengths, bpm)
+    all_tracks = analysis["tracks"]
+    beat_src = all_tracks.get("drums") or all_tracks.get("mix")
+    # The grid is always fitted to the drums; extra tracks only add notes.
+    offset = fit_offset(beat_src["onsets"],
+                        [strength_at(beat_src["env"], rate, t) for t in beat_src["onsets"]], bpm)
+    onsets, strengths = [], []
+    for name in tracks:
+        src = all_tracks.get(name)
+        if src is None:
+            continue
+        # Melody and bass hits count a little less than drum hits.
+        weight = 1.0 if name == "drums" else 0.8
+        for t in src["onsets"]:
+            onsets.append(t)
+            strengths.append(strength_at(src["env"], rate, t) * weight)
+    if not onsets:
+        onsets = beat_src["onsets"]
+        strengths = [strength_at(beat_src["env"], rate, t) for t in onsets]
     step = 60.0 / bpm / division
     window = min(0.035, step * 0.4)
 
@@ -112,7 +132,7 @@ def draft(analysis: dict, bpm: float, division: int, density: float, seed: int,
         if w >= accent_cut and k % division == 0 and MIRROR[panel] != panel:
             notes.append({"n": MIRROR[panel], "t": int(round(beat * RESOLUTION))})
         # On the strongest downbeats of hard charts, a third panel joins the chord.
-        if division >= 4 and w >= ws[-1] * 0.98 and k % division == 0:
+        if division >= 4 and w >= ws[int(min(0.99, accent + 0.35) * (len(ws) - 1))] and k % division == 0:
             third = rng.choice([q for q in range(16) if q not in (panel, MIRROR[panel])])
             notes.append({"n": third, "t": int(round(beat * RESOLUTION))})
         last = panel
@@ -144,7 +164,8 @@ def main(argv=None) -> int:
     for key in ("division", "density", "difficulty", "level"):
         if getattr(args, key) is not None:
             p[key] = getattr(args, key)
-    offset, notes = draft(analysis, args.bpm, p["division"], p["density"], args.seed, p["accent"])
+    offset, notes = draft(analysis, args.bpm, p["division"], p["density"], args.seed, p["accent"],
+                          p["tracks"])
     if not notes:
         print("No hits found to chart.", file=sys.stderr)
         return 1

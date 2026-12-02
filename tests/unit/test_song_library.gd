@@ -68,3 +68,10 @@ func test_editor_uses_import_folder() -> void:
 	# Tests run from the editor binary, so the private folder is import/.
 	assert_eq(SongLibrary.songs_dir(), "res://import")
 	assert_true(SongLibrary.search_dirs().has("res://charts"))
+
+
+func test_difficulty_order_includes_hard() -> void:
+	var s := Song.new()
+	for d in ["EXT", "HARD", "ADV"]:
+		s.charts[d] = Chart.new()
+	assert_eq(s.difficulty_names(), ["ADV", "HARD", "EXT"])
