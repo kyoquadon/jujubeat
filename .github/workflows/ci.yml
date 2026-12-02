@@ -113,6 +113,8 @@ jobs:
           G=~/godot/Godot_v${GODOT_VERSION}-stable_linux.x86_64
           mkdir -p build/android
           $G --headless --import || true
+          # Each CI run gets a higher version code so Android sees it as an update.
+          sed -i "s/^version\/code=.*/version\/code=${{ github.run_number }}/; s/^version\/name=.*/version\/name=\"0.1.${{ github.run_number }}\"/" export_presets.cfg
           $G --headless --export-debug "Android" build/android/jujubeat-debug.apk
           ls -la build/android
 

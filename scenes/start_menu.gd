@@ -24,8 +24,9 @@ func _ready() -> void:
 	%OffsetUp.pressed.connect(_change_offset.bind(OFFSET_STEP))
 	%TouchTestButton.pressed.connect(func(): get_tree().change_scene_to_file(TOUCH_TEST))
 	%RecorderButton.pressed.connect(func(): get_tree().change_scene_to_file(RECORDER))
-	%SongsFolderButton.pressed.connect(_open_songs_folder)
-	%Hint.text = "Pick a chart. Your songs folder: %s" % ProjectSettings.globalize_path(SongLibrary.songs_dir())
+	%SongsFolderButton.pressed.connect(_on_songs_folder_button)
+	get_tree().on_request_permissions_result.connect(func(_p, _g): _refresh_library())
+	_refresh_songs_ui()
 	_refresh_offset()
 	_fill_charts()
 
@@ -80,6 +81,36 @@ func _open_songs_folder() -> void:
 	OS.shell_open(dir)
 
 
+## On PC this opens the songs folder. On Android it first asks for file
+## access (the songs live in Documents/jujubeat/songs), then rescans.
+func _on_songs_folder_button() -> void:
+	if SongLibrary.needs_storage_permission():
+		OS.request_permissions()   # Android 11+: opens the All files access screen
+	elif OS.has_feature("android"):
+		_refresh_library()
+	else:
+		_open_songs_folder()
+
+
+func _refresh_library() -> void:
+	DirAccess.make_dir_recursive_absolute(SongLibrary.songs_dir())
+	_refresh_songs_ui()
+	_fill_charts()
+
+
+func _refresh_songs_ui() -> void:
+	var dir := ProjectSettings.globalize_path(SongLibrary.songs_dir())
+	if SongLibrary.needs_storage_permission():
+		%Hint.text = "To play your own songs, allow file access, then copy them to %s" % dir
+		%SongsFolderButton.text = "Allow file access"
+	elif OS.has_feature("android"):
+		%Hint.text = "Pick a chart. Copy songs and charts to: %s" % dir
+		%SongsFolderButton.text = "Refresh songs"
+	else:
+		%Hint.text = "Pick a chart. Your songs folder: %s" % dir
+		%SongsFolderButton.text = "Open songs folder"
+
+
 func _style(b: Button) -> void:
 	b.custom_minimum_size = Vector2(0, 64)
 	b.focus_mode = Control.FOCUS_NONE
@@ -104,3 +135,6 @@ func _refresh_offset() -> void:
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_WM_GO_BACK_REQUEST:
 		get_tree().quit()
+	elif what == NOTIFICATION_APPLICATION_RESUMED and is_node_ready():
+		# Coming back from Android's settings screen after allowing access.
+		_refresh_library()

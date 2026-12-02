@@ -6,6 +6,8 @@ extends RefCounted
 ##   res://charts           bundled original charts (in every build)
 ##   res://import           private songs while running from the Godot editor
 ##   <exe folder>/songs     private songs next to jujubeat.exe on PC builds
+##   Documents/jujubeat/songs   on Android (shared storage, so songs can be
+##                              copied in over USB and survive reinstalls)
 ## Sub-folders are searched too (a few levels deep), so songs can be grouped
 ## in packs: songs/<pack>/<song>/song.mp3 + song.memon.
 ## Private songs are never bundled into a build (see CLAUDE.md content rules).
@@ -21,9 +23,21 @@ var uncharted := PackedStringArray()   ## audio files no chart points at
 static func songs_dir() -> String:
 	if OS.has_feature("editor"):
 		return "res://import"
-	if OS.has_feature("android") or OS.has_feature("ios"):
+	if OS.has_feature("android"):
+		return OS.get_system_dir(OS.SYSTEM_DIR_DOCUMENTS).path_join("jujubeat/songs")
+	if OS.has_feature("ios"):
 		return "user://songs"
 	return OS.get_executable_path().get_base_dir().path_join("songs")
+
+
+## Android only: shared storage needs "All files access" (Android 11+) or
+## storage permission (older). True when the songs folder cannot be read yet.
+static func needs_storage_permission() -> bool:
+	if not OS.has_feature("android"):
+		return false
+	var granted := OS.get_granted_permissions()
+	return not (granted.has("android.permission.MANAGE_EXTERNAL_STORAGE")
+		or granted.has("android.permission.READ_EXTERNAL_STORAGE"))
 
 
 static func search_dirs() -> PackedStringArray:

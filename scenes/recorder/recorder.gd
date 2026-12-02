@@ -951,7 +951,9 @@ func _dialog(mode: int, filters: Array, cb: Callable) -> FileDialog:
 	var d := FileDialog.new()
 	d.file_mode = mode
 	d.access = FileDialog.ACCESS_FILESYSTEM
-	d.use_native_dialog = true
+	# Native dialogs on PC; on Android Godot's own dialog, which can browse
+	# shared storage once file access is allowed.
+	d.use_native_dialog = not OS.has_feature("android")
 	d.filters = PackedStringArray(filters)
 	d.file_selected.connect(cb)
 	add_child(d)
