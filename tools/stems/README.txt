@@ -22,5 +22,8 @@ stems are for charting your own copy of a song. Do not share or ship them.
 Draft a practice chart (optional): after splitting, auto_chart.py places
 notes on the drum hits of a song so you have something to play and edit:
    .venv\Scripts\python.exe auto_chart.py "..\songs\My Song.mp3" --bpm 173
-It writes "My Song.memon" next to the song (use the song's real BPM). The
-chart is generated from the audio, so edit it in the recorder to make it good.
+It writes "My Song.memon" next to the song (use the song's real BPM). Add
+--preset hard for an EXT chart with sixteenth-note runs and more chords; it is
+added to the same file, so normal and hard live side by side. If a chart of
+that difficulty already exists, it is backed up to "My Song.memon.bak" first.
+The chart is generated from the audio, so edit it in the recorder to make it good.

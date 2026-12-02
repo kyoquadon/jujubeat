@@ -94,3 +94,22 @@ def test_auto_chart_fits_offset_and_spreads_panels():
     singles = [n for n in notes if times.count(n["t"]) == 1]
     for a, b in zip(singles, singles[1:]):
         assert a["n"] != b["n"] or a["t"] == b["t"]       # no same panel twice in a row
+
+
+def test_auto_chart_merges_and_backs_up(tmp_path):
+    import json as _json
+    import auto_chart as ac
+    song = tmp_path / "07. My Song.mp3"
+    song.write_bytes(b"x")
+    stems = tmp_path / "07. My Song.stems"
+    stems.mkdir()
+    onsets = [0.25 + k * 0.5 for k in range(64)]
+    (stems / "analysis.json").write_text(_json.dumps(
+        {"rate": 100, "tracks": {"drums": {"onsets": onsets, "env": [200] * 4000}}}))
+    assert ac.main([str(song), "--bpm", "120"]) == 0
+    assert ac.main([str(song), "--bpm", "120", "--preset", "hard"]) == 0
+    chart = _json.loads((tmp_path / "07. My Song.memon").read_text())
+    assert set(chart["data"]) == {"ADV", "EXT"}
+    assert chart["metadata"]["title"] == "My Song"
+    assert ac.main([str(song), "--bpm", "120", "--preset", "hard", "--seed", "2"]) == 0
+    assert (tmp_path / "07. My Song.memon.bak").exists()
