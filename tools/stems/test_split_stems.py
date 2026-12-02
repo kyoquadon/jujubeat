@@ -85,7 +85,7 @@ def test_long_ogg_writes_in_blocks(tmp_path):
 def test_auto_chart_fits_offset_and_spreads_panels():
     import auto_chart as ac
     bpm, off = 120.0, 0.25
-    onsets = [off + k * 0.25 for k in range(64)]        # eighths at 120 BPM
+    onsets = [off + k * 0.5 for k in range(64)]         # quarter notes at 120 BPM
     analysis = {"rate": 100, "tracks": {"drums": {"onsets": onsets, "env": [200] * 2000}}}
     offset, notes = ac.draft(analysis, bpm, division=2, density=1.0, seed=3)
     assert abs(offset - off) < 0.01
