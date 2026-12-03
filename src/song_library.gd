@@ -4,13 +4,16 @@ extends RefCounted
 ##
 ## Folders searched, in order:
 ##   res://charts           bundled original charts (in every build)
-##   res://import           private songs while running from the Godot editor
+##   res://import           private songs: from the Godot editor, and inside a
+##                          private build made with tools/build_private_apk.sh
 ##   <exe folder>/songs     private songs next to jujubeat.exe on PC builds
 ##   Documents/jujubeat/songs   on Android (shared storage, so songs can be
 ##                              copied in over USB and survive reinstalls)
 ## Sub-folders are searched too (a few levels deep), so songs can be grouped
 ## in packs: songs/<pack>/<song>/song.mp3 + song.memon.
-## Private songs are never bundled into a build (see CLAUDE.md content rules).
+## CI and shared builds never contain private songs (import/ is git-ignored, see
+## CLAUDE.md content rules). A chart found in more than one folder is listed
+## once; the copy in the player's songs folder wins, so edits there apply.
 
 const AUDIO_EXTS: Array[String] = ["mp3", "ogg", "wav"]
 const MAX_DEPTH := 3
@@ -41,7 +44,7 @@ static func needs_storage_permission() -> bool:
 
 
 static func search_dirs() -> PackedStringArray:
-	var out := PackedStringArray(["res://charts"])
+	var out := PackedStringArray(["res://charts", "res://import"])
 	var mine := songs_dir()
 	if not out.has(mine):
 		out.append(mine)
@@ -57,6 +60,7 @@ func scan(dirs: PackedStringArray = PackedStringArray()) -> void:
 	var audio := PackedStringArray()
 	for d in dirs:
 		_walk(d, 0, audio)
+	_dedupe_charts()
 	# An audio file is charted when some chart names it as its audio.
 	var used := {}
 	for c in charts:
@@ -66,6 +70,18 @@ func scan(dirs: PackedStringArray = PackedStringArray()) -> void:
 	for a in audio:
 		if not used.has(_norm(a)):
 			uncharted.append(a)
+
+
+## Keeps the last chart for each file name (later folders win).
+func _dedupe_charts() -> void:
+	var last := {}
+	for i in charts.size():
+		last[charts[i].get_file().to_lower()] = i
+	var kept := PackedStringArray()
+	for i in charts.size():
+		if last[charts[i].get_file().to_lower()] == i:
+			kept.append(charts[i])
+	charts = kept
 
 
 func _walk(dir: String, depth: int, audio: PackedStringArray) -> void:
