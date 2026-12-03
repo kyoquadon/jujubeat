@@ -6,7 +6,7 @@
 | GUT 9.7.1 (bitwes/Gut) | Unit tests, fetched by `tools/fetch_gut.sh` | MIT | No |
 | "Orbit" marker (`assets/markers/orbit/`) | Note marker sprite sheets, drawn by `tools/markers/make_orbit.py` | Original, project-owned | Yes |
 | Orbitron, Rajdhani (`assets/fonts/`, from google/fonts) | UI fonts | SIL Open Font License 1.1, notices in `assets/fonts/OFL-*.txt` | Yes |
-| Tabler Icons 3.55.0 (`assets/icons/`, recoloured white) | Recorder toolbar icons | MIT, notice in `assets/icons/LICENSE-tabler.txt` | Yes |
+| Tabler Icons 3.55.0 (`assets/icons/`, recoloured white) | Recorder toolbar and menu icons | MIT, notice in `assets/icons/LICENSE-tabler.txt` | Yes |
 
 ## Bundled content
 
