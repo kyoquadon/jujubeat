@@ -12,6 +12,7 @@ func _play(autoplay: bool, path := CHART, diff := "BSC") -> PlayScene:
 	play.difficulty = diff
 	play.autoplay = autoplay
 	play.use_saved_settings = false
+	play.scores_path = "user://test_play_scores.cfg"
 	play.clock_override = clock
 	play.set_process(false)   # the test drives time
 	add_child_autofree(play)
@@ -90,6 +91,7 @@ func test_countdown_shows_during_lead_in_then_clears() -> void:
 	var play: PlayScene = load("res://scenes/play.tscn").instantiate()
 	play.chart_path = "res://charts/first_steps.memon"
 	play.use_saved_settings = false
+	play.scores_path = "user://test_play_scores.cfg"
 	play.clock_override = clock
 	play.set_process(false)
 	add_child_autofree(play)
@@ -102,3 +104,28 @@ func test_countdown_shows_during_lead_in_then_clears() -> void:
 	clock.time = 2.0
 	play.tick(0)
 	assert_eq(play.countdown.text, "")
+
+
+func test_finished_play_saves_its_grade_and_flags_new_record() -> void:
+	DirAccess.remove_absolute(ProjectSettings.globalize_path("user://test_play_scores.cfg"))
+	var play := _play(false)
+	clock.time = -1.0
+	_run_until(play, play.chart.last_time() + PlayScene.RESULT_DELAY + 0.1)
+	assert_true(play.new_record)
+	assert_true(play.get_node("%BestLabel").visible)
+	var hs := HighScores.new()
+	hs.load_from("user://test_play_scores.cfg")
+	var best := hs.best(CHART, "BSC")
+	assert_false(best.is_empty())
+	assert_eq(best.lamp, "FAILED")
+	assert_eq(int(best.plays), 1)
+
+
+func test_autoplay_does_not_save_grades() -> void:
+	DirAccess.remove_absolute(ProjectSettings.globalize_path("user://test_play_scores.cfg"))
+	var play := _play(true)
+	clock.time = -1.0
+	_run_until(play, play.chart.last_time() + PlayScene.RESULT_DELAY + 0.1)
+	var hs := HighScores.new()
+	hs.load_from("user://test_play_scores.cfg")
+	assert_true(hs.best(CHART, "BSC").is_empty())
