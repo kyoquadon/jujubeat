@@ -27,3 +27,10 @@ It writes "My Song.memon" next to the song (use the song's real BPM). Add
 each is added to the same file, so all difficulties live side by side. If a chart of
 that difficulty already exists, it is backed up to "My Song.memon.bak" first.
 The chart is generated from the audio, so edit it in the recorder to make it good.
+
+Check a chart's timing (optional): after charting, this measures every note
+against the sounds in the song and reports how far off they sit:
+   .venv\Scripts\python.exe check_timing.py "..\songs"
+Anything under about 10 ms is fine. Add --fix to shift charts that are further
+off (the old chart is kept as .memon.bak). If the whole game feels early or
+late on every song, that is your device's audio delay: use Settings, CALIBRATE.

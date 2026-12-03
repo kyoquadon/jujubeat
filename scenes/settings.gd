@@ -1,12 +1,13 @@
 extends Control
 ## Player settings on the 4x4 grid. The header loops a live marker preview.
 ##    0 MARKER     1 SPEED -   2 SPEED      3 SPEED +
-##    4 OFFSET -   5 OFFSET    6 OFFSET +   7
+##    4 OFFSET -   5 OFFSET    6 OFFSET +   7 CALIBRATE
 ##    8 AUTOPLAY   9 KEYS      10           11
 ##   12 RESET     13          14           15 BACK
 
 const START_MENU := "res://scenes/start_menu.tscn"
 const TOUCH_TEST := "res://scenes/touch_test.tscn"
+const CALIBRATION := "res://scenes/calibration.tscn"
 const ICONS := "res://assets/icons/ui/"
 const OFFSET_STEP := 5
 const OFFSET_LIMIT := 300
@@ -34,6 +35,7 @@ func refresh(animate := false) -> void:
 	grid.set_tile(4, "", "", "EARLIER", _icon("minus")).disabled = settings.offset_ms <= -OFFSET_LIMIT
 	grid.set_tile(5, "%+d ms" % settings.offset_ms, "audio offset", "", _icon("offset"), Neon.YELLOW)
 	grid.set_tile(6, "", "", "LATER", _icon("plus")).disabled = settings.offset_ms >= OFFSET_LIMIT
+	grid.set_tile(7, "CALIBRATE", "tap to the beat", "", _icon("offset"), Neon.GREEN)
 	var a := grid.set_tile(8, "AUTOPLAY", "", "ON" if settings.autoplay else "OFF", _icon("autoplay"),
 		Neon.GREEN if settings.autoplay else Neon.CYAN)
 	a.selected = settings.autoplay
@@ -56,6 +58,9 @@ func _on_tile(i: int) -> void:
 		4: settings.offset_ms = maxi(settings.offset_ms - OFFSET_STEP, -OFFSET_LIMIT)
 		6: settings.offset_ms = mini(settings.offset_ms + OFFSET_STEP, OFFSET_LIMIT)
 		8: settings.autoplay = not settings.autoplay
+		7:
+			get_tree().change_scene_to_file(CALIBRATION)
+			return
 		9:
 			get_tree().change_scene_to_file(TOUCH_TEST)
 			return

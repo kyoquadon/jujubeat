@@ -21,6 +21,7 @@ window/handheld/orientation=6
 
 [input_devices]
 
+buffering/agile_event_flushing=true
 pointing/emulate_touch_from_mouse=true
 
 [audio]
