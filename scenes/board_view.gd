@@ -102,15 +102,20 @@ func _draw_markers() -> void:
 	var notes := judge.chart.notes
 	while _cursor < notes.size() and judge.state[_cursor] == Judge.State.DONE:
 		_cursor += 1
+	# Collect first, then draw the furthest notes first so the next note to
+	# hit on a panel is always drawn on top of any that follow it.
+	var shown: Array[int] = []
 	for k in range(_cursor, notes.size()):
 		var n: ChartNote = notes[k]
 		if n.time - time > lead:
 			break
-		var st := judge.state[k]
-		if st == Judge.State.DONE:
-			continue
+		if judge.state[k] != Judge.State.DONE:
+			shown.append(k)
+	for idx in range(shown.size() - 1, -1, -1):
+		var k := shown[idx]
+		var n: ChartNote = notes[k]
 		var rect := cell_rect(n.panel)
-		if st == Judge.State.HOLDING:
+		if judge.state[k] == Judge.State.HOLDING:
 			_draw_hold_progress(n, rect)
 			continue
 		var p := clampf(1.0 - (n.time - time) / lead, 0.0, 1.0)

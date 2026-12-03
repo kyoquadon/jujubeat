@@ -17,9 +17,9 @@ from PIL import Image, ImageDraw
 
 SIZE = 192          # final frame size in px
 SS = 4              # supersampling factor for smooth edges
-FPS = 30
-APPROACH_FRAMES = 18   # 18 frames at 30 fps = 600 ms lead (spec ASSUMPTION)
-BURST_FRAMES = 10
+FPS = 60
+APPROACH_FRAMES = 36   # 36 frames at 60 fps = 600 ms lead (spec ASSUMPTION)
+BURST_FRAMES = 20
 COLUMNS = 6
 
 WARM = (255, 236, 200)

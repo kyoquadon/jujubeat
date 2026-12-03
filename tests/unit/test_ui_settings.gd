@@ -55,3 +55,14 @@ func test_settings_scene_changes_marker() -> void:
 	sc.settings.marker_style = MarkerSkin.next_style(before)
 	assert_ne(sc.settings.marker_style, before)
 	assert_eq(sc.grid.tile(15).title, "BACK")
+
+
+func test_every_sprite_marker_has_smooth_sheets() -> void:
+	for style in MarkerSkin.SPRITE_STYLES:
+		var meta = JSON.parse_string(FileAccess.get_file_as_string("res://assets/markers/%s/marker.json" % style))
+		assert_eq(typeof(meta), TYPE_DICTIONARY, style)
+		assert_gte(int(meta.fps), 60, style)
+		assert_gte(int(meta.approach.count), 36, style)
+		for kind in MarkerSkin.BURST_SHEETS:
+			assert_true(meta.has(kind), "%s %s" % [style, kind])
+			assert_not_null(load("res://assets/markers/%s/%s" % [style, meta[kind].sprite_sheet]), "%s %s" % [style, kind])
