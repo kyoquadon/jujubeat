@@ -44,6 +44,28 @@ func label_for(panel: int) -> String:
 	return OS.get_keycode_string(key_for(panel))
 
 
+const SHORT_NAMES := {
+	"Backspace": "Bksp", "BackSlash": "\\", "NumLock": "NumLk", "Enter": "Ent",
+	"Escape": "Esc", "Delete": "Del", "Insert": "Ins", "PageUp": "PgUp",
+	"PageDown": "PgDn", "CapsLock": "Caps", "Space": "Spc", "Shift": "Shft",
+	"Ctrl": "Ctrl", "Alt": "Alt", "Tab": "Tab", "Home": "Home", "End": "End",
+	"Kp Divide": "/", "Kp Multiply": "*", "Kp Subtract": "-", "Kp Add": "+",
+	"Kp Enter": "KEnt", "Kp Period": ".", "Semicolon": ";", "Apostrophe": "'",
+	"Comma": ",", "Period": ".", "Slash": "/", "Minus": "-", "Equal": "=",
+	"BracketLeft": "[", "BracketRight": "]", "QuoteLeft": "`",
+}
+
+
+## At most 5 characters, for panel and lane labels ("Kp 7" -> "7").
+func short_label_for(panel: int) -> String:
+	var name := label_for(panel)
+	if SHORT_NAMES.has(name):
+		return SHORT_NAMES[name]
+	if name.begins_with("Kp "):
+		name = name.substr(3)
+	return name.substr(0, 5)
+
+
 func save(path: String = DEFAULT_PATH) -> Error:
 	var cfg := ConfigFile.new()
 	for i in PanelGrid.COUNT:

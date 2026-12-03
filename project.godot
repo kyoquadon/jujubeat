@@ -17,10 +17,11 @@ window/size/viewport_width=1024
 window/size/viewport_height=1024
 window/stretch/mode="canvas_items"
 window/stretch/aspect="expand"
-window/handheld/orientation=1
+window/handheld/orientation=6
 
 [input_devices]
 
+buffering/agile_event_flushing=true
 pointing/emulate_touch_from_mouse=true
 
 [audio]
@@ -32,3 +33,7 @@ driver/output_latency=15
 renderer/rendering_method="mobile"
 textures/vram_compression/import_etc2_astc=true
 textures/vram_compression/import_s3tc_bptc=true
+
+[autoload]
+
+NeonUI="*res://src/ui/neon_autoload.gd"

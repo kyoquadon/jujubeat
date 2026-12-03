@@ -41,6 +41,17 @@ jobs:
           path: .test-results/
           if-no-files-found: ignore
 
+  stems:
+    name: Stem splitter tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install numpy pytest
+      - run: python -m pytest -q tools/stems
+
   android:
     name: Android debug APK
     needs: test
@@ -102,6 +113,8 @@ jobs:
           G=~/godot/Godot_v${GODOT_VERSION}-stable_linux.x86_64
           mkdir -p build/android
           $G --headless --import || true
+          # Each CI run gets a higher version code so Android sees it as an update.
+          sed -i "s/^version\/code=.*/version\/code=${{ github.run_number }}/; s/^version\/name=.*/version\/name=\"0.1.${{ github.run_number }}\"/" export_presets.cfg
           $G --headless --export-debug "Android" build/android/jujubeat-debug.apk
           ls -la build/android
 
@@ -147,7 +160,13 @@ jobs:
           $G --headless --import || true
           $G --headless --export-debug "Windows Desktop" build/windows/jujubeat.exe
           $G --headless --export-debug "Linux" build/linux/jujubeat.x86_64
-          ls -la build/windows build/linux
+          for d in build/windows build/linux; do
+            mkdir -p "$d/songs" "$d/stem-splitter"
+            cp tools/songs_readme.txt "$d/songs/README.txt"
+            cp tools/stems/split_stems.py tools/stems/auto_chart.py tools/stems/check_timing.py tools/stems/README.txt "$d/stem-splitter/"
+          done
+          cp tools/stems/split_stems.bat build/windows/stem-splitter/
+          ls -laR build/windows build/linux
 
       - name: Upload Windows build
         uses: actions/upload-artifact@v4

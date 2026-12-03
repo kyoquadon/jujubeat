@@ -61,3 +61,11 @@ func _segment_for_beat(beat: float) -> int:
 		else:
 			break
 	return i
+
+
+## The tempo map as [beat, bpm] pairs in beat order, for editors that rebuild it.
+func bpm_events() -> Array:
+	var out := []
+	for i in _beats.size():
+		out.append([_beats[i], _bpms[i]])
+	return out

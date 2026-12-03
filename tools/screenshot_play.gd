@@ -22,9 +22,21 @@ func _run() -> void:
 
 	var menu: Node = load("res://scenes/start_menu.tscn").instantiate()
 	root.add_child(menu)
-	await _frames(6)
+	await _wait(1.2)
+	menu._on_tile(0)   # select the first song
+	await _wait(0.6)
 	_shot(out.path_join(tag + "_menu.png"))
+	menu.show_options()
+	await _wait(1.2)
+	_shot(out.path_join(tag + "_options.png"))
 	menu.queue_free()
+	await _frames(2)
+
+	var settings: Node = load("res://scenes/settings.tscn").instantiate()
+	root.add_child(settings)
+	await _wait(1.5)
+	_shot(out.path_join(tag + "_settings.png"))
+	settings.queue_free()
 	await _frames(2)
 
 	var clock := FakeClock.new()
@@ -46,7 +58,7 @@ func _run() -> void:
 	while not play.results.visible:
 		clock.advance(1.0 / 60.0)
 		play.tick(int(clock.time * 1_000_000.0))
-	await _frames(6)
+	await _wait(1.0)
 	_shot(out.path_join(tag + "_result.png"))
 	play.queue_free()
 	await _frames(2)
@@ -56,6 +68,10 @@ func _run() -> void:
 	await _frames(6)
 	_shot(out.path_join(tag + "_touch_test.png"))
 	quit()
+
+
+func _wait(sec: float) -> void:
+	await create_timer(sec).timeout
 
 
 func _frames(n: int) -> void:

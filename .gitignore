@@ -21,3 +21,9 @@ import/
 !import/README.md
 
 .DS_Store
+
+# Stem splitter
+tools/stems/.venv/
+__pycache__/
+.pytest_cache/
+*.stems/
